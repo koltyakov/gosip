@@ -51,6 +51,17 @@
 go get github.com/koltyakov/gosip
 ```
 
+Requires Go 1.25 or later. Your module's `go` line then becomes at least `1.25.0`, which enables Go's stricter TLS defaults: TLS 1.2 SHA-1 signatures are off, and certificates with negative serial numbers are rejected. If a legacy on-premises server stops connecting after an upgrade, restore the old behavior in your application's `go.mod`:
+
+```
+godebug (
+	tlssha1=1
+	x509negativeserial=1
+)
+```
+
+RSA key exchange and 3DES cipher suites are also off by default. They can be re-enabled with `tlsrsakex=1` and `tls3des=1` only on Go 1.25 and 1.26; Go 1.27 removed those settings. See [Go, Backwards Compatibility, and GODEBUG](https://go.dev/doc/godebug).
+
 ## Usage insights
 
 1\. Understand SharePoint environment type and authentication strategy.
