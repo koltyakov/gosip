@@ -46,14 +46,14 @@ func (c *SPClient) shouldRetry(req *http.Request, resp *http.Response, retries i
 		if resp.Body != nil {
 			_ = resp.Body.Close() // closing to reuse request
 		}
-		retryAfter := 0
+		var retryAfter time.Duration
 		if resp.StatusCode == 429 { // sometimes SPO is abusing Retry-After header on 503 errors
-			retryAfter, _ = strconv.Atoi(resp.Header.Get("Retry-After"))
+			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
 		}
 		req.Header.Set("X-Gosip-Retry", strconv.Itoa(retry+1))
 		sleepTimeout := time.Duration(100*math.Pow(2, float64(retry))) * time.Millisecond // default, no Retry-After header
-		if retryAfter != 0 {
-			sleepTimeout = time.Duration(retryAfter) * time.Second // wait for Retry-After header info value
+		if retryAfter > 0 {
+			sleepTimeout = retryAfter // wait for Retry-After header info value
 		} else {
 			// Add jitter of ±15% to reduce thundering herd
 			// Keep the same mean by sampling a factor in [0.85, 1.15]
@@ -61,13 +61,33 @@ func (c *SPClient) shouldRetry(req *http.Request, resp *http.Response, retries i
 			jitterFactor := 0.85 + rand.Float64()*(1.15-0.85)
 			sleepTimeout = time.Duration(float64(sleepTimeout) * jitterFactor)
 		}
-		// time.Sleep(sleepTimeout)
+		timer := time.NewTimer(sleepTimeout)
+		defer timer.Stop()
 		select {
 		case <-req.Context().Done():
 			return false // do not retry when context is canceled
-		case <-time.After(sleepTimeout):
+		case <-timer.C:
 			return true
 		}
 	}
 	return false
+}
+
+// parseRetryAfter parses Retry-After header value, either delay seconds or HTTP date
+func parseRetryAfter(value string) time.Duration {
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.Atoi(value); err == nil {
+		if seconds > 0 {
+			return time.Duration(seconds) * time.Second
+		}
+		return 0
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		if d := time.Until(date); d > 0 {
+			return d
+		}
+	}
+	return 0
 }

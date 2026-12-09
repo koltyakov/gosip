@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/koltyakov/gosip"
@@ -67,21 +66,16 @@ func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig,
 		return nil, err
 	}
 
-	jsomResp, err := httpClient.ProcessQuery(siteURL, bytes.NewBuffer([]byte(csomPkg)), config)
-	if err != nil {
+	var jsomResp []byte
+	for attempt := 0; ; attempt++ {
+		jsomResp, err = httpClient.ProcessQuery(siteURL, bytes.NewBuffer([]byte(csomPkg)), config)
 		// Retry Terms update conflicts
-		if strings.Contains(err.Error(), "Term update failed because of save conflict") {
-			retryStr, ok := getConfHeaders(config)["X-Gosip-Retry"]
-			if !ok {
-				retryStr = "0"
-			}
-			retry, _ := strconv.Atoi(retryStr)
-			// A copy, the caller's (possibly shared) config must not be modified
-			config = patchConfigHeaders(config, map[string]string{"X-Gosip-Retry": strconv.Itoa(retry + 1)})
-			if retry+1 <= 5 {
-				return csomResponse(httpClient, siteURL, config, csomBuilder)
-			}
+		if err != nil && attempt < 5 && strings.Contains(err.Error(), "Term update failed because of save conflict") {
+			continue
 		}
+		break
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -90,7 +84,7 @@ func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig,
 		return nil, err
 	}
 
-	if jsomRespArr[len(jsomRespArr)-1] == nil {
+	if len(jsomRespArr) == 0 || jsomRespArr[len(jsomRespArr)-1] == nil {
 		return nil, fmt.Errorf("object not found")
 	}
 

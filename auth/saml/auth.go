@@ -10,11 +10,13 @@ package saml
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 
 	"github.com/koltyakov/gosip"
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/cpass"
 )
 
@@ -32,7 +34,7 @@ type AuthCnfg struct {
 	Password string `json:"password"` // User or App password
 
 	masterKey string
-	client    *http.Client
+	client    authutil.BoundClient
 }
 
 // ReadConfig reads private config with auth options
@@ -90,13 +92,20 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "saml" }
 
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&saml.AuthCnfg{SiteURL:%q, Username:%q, Password:%q}",
+		c.SiteURL, c.Username, authutil.SecretHash(c.Password))
+}
+
 // SetAuth : authenticate request
 // noinspection GoUnusedParameter
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
-	if c.client == nil {
-		c.client = &httpClient.Client
-	}
-	authCookie, _, err := c.GetAuth()
+	client := c.client.Get(httpClient)
+	authCookie, _, err := getAuth(req.Context(), c, client)
 	if err != nil {
 		return err
 	}

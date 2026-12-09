@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"net/url"
 
 	"github.com/koltyakov/gosip"
 )
@@ -55,7 +54,7 @@ func (users *Users) GetByID(userID int) *User {
 func (users *Users) GetByLoginName(loginName string) *User {
 	return NewUser(
 		users.client,
-		fmt.Sprintf("%s('%s')", users.endpoint, url.QueryEscape(loginName)),
+		fmt.Sprintf("%s('%s')", users.endpoint, odataPathStrEscaped(loginName)),
 		users.config,
 	)
 }
@@ -64,7 +63,7 @@ func (users *Users) GetByLoginName(loginName string) *User {
 func (users *Users) GetByEmail(email string) *User {
 	return NewUser(
 		users.client,
-		fmt.Sprintf("%s/GetByEmail('%s')", users.endpoint, url.QueryEscape(email)),
+		fmt.Sprintf("%s/GetByEmail('%s')", users.endpoint, odataPathStrEscaped(email)),
 		users.config,
 	)
 }

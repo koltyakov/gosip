@@ -32,17 +32,23 @@ func CheckAuth(auth gosip.AuthCnfg, cnfgPath string, required []string) error {
 		return fmt.Errorf("accessToken is blank")
 	}
 
-	// Second auth should involve caching and be instant
-	startAt := time.Now()
-	token, _, err = auth.GetAuth()
-	if err != nil {
-		return err
+	// Further auth should involve caching and be instant. The fastest of a few reads is checked:
+	// a single read can be delayed by a busy machine (e.g. a CI runner with the race detector),
+	// while a read which isn't cached is never instant.
+	fastest := time.Duration(1<<63 - 1)
+	for range 5 {
+		startAt := time.Now()
+		token, _, err = auth.GetAuth()
+		if err != nil {
+			return err
+		}
+		fastest = min(fastest, time.Since(startAt))
+		if token == "" {
+			return fmt.Errorf("accessToken is blank")
+		}
 	}
-	if time.Since(startAt).Seconds() > 0.001 {
-		return fmt.Errorf("possible caching issue, too slow read: %f", time.Since(startAt).Seconds())
-	}
-	if token == "" {
-		return fmt.Errorf("accessToken is blank")
+	if fastest > time.Millisecond {
+		return fmt.Errorf("possible caching issue, too slow read: %f", fastest.Seconds())
 	}
 
 	return nil

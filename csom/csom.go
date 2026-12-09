@@ -3,7 +3,9 @@ package csom
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 )
 
 // Builder CSOM packages builder interface
@@ -19,6 +21,13 @@ type Builder interface {
 type builder struct {
 	objects []*objectsEdge
 	actions []*actionEdge
+	// Compile assigns IDs and records template errors on nodes. Builders
+	// sharing nodes through a legacy shallow clone share this lock too.
+	compileMu *sync.Mutex
+
+	// aliases maps objects of a builder this one was cloned from to their copies,
+	// so the source builder's object links can be used with the clone
+	aliases map[*object]*object
 }
 
 type objectsEdge struct {
@@ -33,7 +42,7 @@ type actionEdge struct {
 
 // NewBuilder creates CSOM builder instance
 func NewBuilder() Builder {
-	b := &builder{}
+	b := &builder{compileMu: new(sync.Mutex)}
 	b.AddObject(&current{}, nil)
 	return b
 }
@@ -41,6 +50,7 @@ func NewBuilder() Builder {
 // AddObject adds ObjectPath node to CSOM XML package
 // returns added object instance link and parent object instance link
 func (b *builder) AddObject(object Object, parent Object) (Object, Object) {
+	parent = b.resolve(parent)
 	if parent == nil && len(b.objects) > 0 {
 		parent = b.objects[len(b.objects)-1].Current
 	}
@@ -54,6 +64,7 @@ func (b *builder) AddObject(object Object, parent Object) (Object, Object) {
 // AddAction adds Action node to CSOM XML package
 // returns added action instance link and parent object instance link
 func (b *builder) AddAction(action Action, object Object) (Action, Object) {
+	object = b.resolve(object)
 	if object == nil && len(b.objects) > 0 {
 		object = b.objects[len(b.objects)-1].Current
 	}
@@ -75,15 +86,21 @@ func (b *builder) GetObjects() []Object {
 
 // GetObjectID gets provided object's ID, the object should be a pointer to already added ObjectPath node
 func (b *builder) GetObjectID(object Object) (int, error) {
-	_, err := b.Compile()
-	if err != nil {
-		return object.GetID(), err
-	}
-	return object.GetID(), nil
+	b.compileMu.Lock()
+	defer b.compileMu.Unlock()
+	object = b.resolve(object)
+	_, err := b.compile()
+	return object.GetID(), err
 }
 
 // Compile compiles CSOM XML package
 func (b *builder) Compile() (string, error) {
+	b.compileMu.Lock()
+	defer b.compileMu.Unlock()
+	return b.compile()
+}
+
+func (b *builder) compile() (string, error) {
 	objects := ""
 	actions := ""
 	var errors []error
@@ -134,12 +151,91 @@ func (b *builder) Compile() (string, error) {
 	return csomPkg, nil
 }
 
-// Clone clones CSOM builder object
+// Clone copies all nodes in a built-in graph, resolving source object links
+// to their copies. A clone can compile independently of its source and siblings.
+// If any node is custom, keep sharing the graph: references held by custom
+// implementations must observe the compiled nodes' IDs.
 func (b *builder) Clone() Builder {
-	nb := &builder{}
-	nb.objects = append(nb.objects, b.objects...)
-	nb.actions = append(nb.actions, b.actions...)
+	if b.hasCustomNodes() {
+		return &builder{
+			objects:   slices.Clone(b.objects),
+			actions:   slices.Clone(b.actions),
+			aliases:   b.aliases,
+			compileMu: b.compileMu,
+		}
+	}
+	b.compileMu.Lock()
+	defer b.compileMu.Unlock()
+	nb := &builder{
+		compileMu: new(sync.Mutex),
+		objects:   make([]*objectsEdge, 0, len(b.objects)),
+		actions:   make([]*actionEdge, 0, len(b.actions)),
+		aliases:   map[*object]*object{},
+	}
+	cloneObject := func(obj Object) Object {
+		if o, ok := obj.(*object); ok && o != nil {
+			if _, done := nb.aliases[o]; !done {
+				nb.aliases[o] = o.clone()
+			}
+			return nb.aliases[o]
+		}
+		return obj // current is immutable
+	}
+	for _, edge := range b.objects {
+		nb.objects = append(nb.objects, &objectsEdge{
+			Current: cloneObject(edge.Current),
+			Parent:  cloneObject(edge.Parent),
+		})
+	}
+	for _, edge := range b.actions {
+		act := edge.Action
+		if a, ok := act.(*action); ok && a != nil {
+			act = a.clone()
+		}
+		nb.actions = append(nb.actions, &actionEdge{
+			Action: act,
+			Object: cloneObject(edge.Object),
+		})
+	}
+	// Transitive aliases: links from the builders the source was cloned from
+	for orig, copied := range b.aliases {
+		if c, ok := nb.aliases[copied]; ok {
+			nb.aliases[orig] = c
+		}
+	}
 	return nb
+}
+
+func (b *builder) hasCustomNodes() bool {
+	isCustom := func(obj Object) bool {
+		switch obj.(type) {
+		case nil, *object, *current:
+			return false
+		default:
+			return true
+		}
+	}
+	for _, edge := range b.objects {
+		if isCustom(edge.Current) || isCustom(edge.Parent) {
+			return true
+		}
+	}
+	for _, edge := range b.actions {
+		if _, builtin := edge.Action.(*action); !builtin || isCustom(edge.Object) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolve resolves an object link to the builder's own copy
+func (b *builder) resolve(obj Object) Object {
+	if o, ok := obj.(*object); ok && o != nil {
+		if c, found := b.aliases[o]; found {
+			return c
+		}
+	}
+	return obj
 }
 
 // nextObjectID calculates the ID for the next object

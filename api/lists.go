@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/koltyakov/gosip"
 )
@@ -47,7 +48,7 @@ func (lists *Lists) Get() (ListsResp, error) {
 func (lists *Lists) GetByTitle(listTitle string) *List {
 	list := NewList(
 		lists.client,
-		fmt.Sprintf("%s/GetByTitle('%s')", lists.endpoint, listTitle),
+		fmt.Sprintf("%s/GetByTitle('%s')", lists.endpoint, odataPathStr(listTitle)),
 		lists.config,
 	)
 	return list
@@ -57,7 +58,7 @@ func (lists *Lists) GetByTitle(listTitle string) *List {
 func (lists *Lists) GetByID(listGUID string) *List {
 	list := NewList(
 		lists.client,
-		fmt.Sprintf("%s('%s')", lists.endpoint, listGUID),
+		fmt.Sprintf("%s('%s')", lists.endpoint, odataPathStr(listGUID)),
 		lists.config,
 	)
 	return list
@@ -67,6 +68,8 @@ func (lists *Lists) GetByID(listGUID string) *List {
 // Along with title additional metadata can be provided in optional `metadata` string map object.
 // `metadata` props should correspond to `SP.List` API type. Some props have defaults as BaseTemplate (100), AllowContentTypes (false), etc.
 func (lists *Lists) Add(title string, metadata map[string]any) (ListResp, error) {
+	// A copy, the caller's metadata map must not be modified
+	metadata = maps.Clone(metadata)
 	if metadata == nil {
 		metadata = make(map[string]any)
 	}
@@ -103,7 +106,9 @@ func (lists *Lists) Add(title string, metadata map[string]any) (ListResp, error)
 // Along with uri and title additional metadata can be provided in optional `metadata` string map object.
 // `metadata` props should correspond to `SP.List` API type. Some props have defaults as BaseTemplate (100), AllowContentTypes (false), etc.
 func (lists *Lists) AddWithURI(title string, uri string, metadata map[string]any) ([]byte, error) {
-	data, err := lists.Conf(HeadersPresets.Verbose).Add(uri, metadata)
+	// A scoped copy, the caller's config must not be modified
+	scoped := NewLists(lists.client, lists.endpoint, patchConfigHeaders(lists.config, HeadersPresets.Verbose.Headers))
+	data, err := scoped.Add(uri, metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -113,5 +118,10 @@ func (lists *Lists) AddWithURI(title string, uri string, metadata map[string]any
 	metadata["Title"] = title
 	body, _ := json.Marshal(metadata)
 
-	return lists.GetByID(data.Data().ID).Update(body)
+	listID := data.Data().ID
+	if listID == "" {
+		return nil, fmt.Errorf("can't get created list ID")
+	}
+
+	return lists.GetByID(listID).Update(body)
 }

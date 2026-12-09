@@ -112,7 +112,7 @@ func NewCustomAction(client *gosip.SPClient, endpoint string, config *RequestCon
 func (customActions *CustomActions) GetByID(actionID string) *CustomAction {
 	return NewCustomAction(
 		customActions.client,
-		fmt.Sprintf("%s('%s')", customActions.endpoint, actionID),
+		fmt.Sprintf("%s('%s')", customActions.endpoint, odataPathStr(actionID)),
 		customActions.config,
 	)
 }

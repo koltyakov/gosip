@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/koltyakov/gosip"
 )
@@ -46,6 +47,8 @@ func (groups *Groups) Get() (GroupsResp, error) {
 // Add creates new group with a specified name. Additional metadata can optionally be provided as string map object.
 // `metadata` should correspond to SP.Group type.
 func (groups *Groups) Add(title string, metadata map[string]any) (GroupResp, error) {
+	// A copy, the caller's metadata map must not be modified
+	metadata = maps.Clone(metadata)
 	if metadata == nil {
 		metadata = make(map[string]any)
 	}
@@ -71,14 +74,14 @@ func (groups *Groups) GetByID(groupID int) *Group {
 func (groups *Groups) GetByName(groupName string) *Group {
 	return NewGroup(
 		groups.client,
-		fmt.Sprintf("%s/GetByName('%s')", groups.endpoint, groupName),
+		fmt.Sprintf("%s/GetByName('%s')", groups.endpoint, odataPathStr(groupName)),
 		groups.config,
 	)
 }
 
 // RemoveByID deletes a group object by its ID
 func (groups *Groups) RemoveByID(groupID int) error {
-	endpoint := fmt.Sprintf("%s/RemoveById(%d)", groups.ToURL(), groupID)
+	endpoint := fmt.Sprintf("%s/RemoveById(%d)", groups.endpoint, groupID)
 	client := NewHTTPClient(groups.client)
 	_, err := client.Post(endpoint, nil, groups.config)
 	return err
@@ -89,7 +92,7 @@ func (groups *Groups) RemoveByLoginName(loginName string) error {
 	endpoint := fmt.Sprintf(
 		"%s/RemoveByLoginName('%s')",
 		groups.endpoint,
-		loginName, // url.QueryEscape(loginName),
+		odataPathStr(loginName),
 	)
 	client := NewHTTPClient(groups.client)
 	_, err := client.Post(endpoint, nil, groups.config)

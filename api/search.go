@@ -210,7 +210,7 @@ func (search *Search) PostQuery(query *SearchQuery) (SearchResp, error) {
 func (searchResp *SearchResp) Data() *SearchResults {
 	data := NormalizeODataItem(*searchResp)
 	res := &SearchResults{}
-	_ = json.Unmarshal(data, &res)
+	_ = json.Unmarshal(data, res)
 	return res
 }
 
@@ -222,10 +222,21 @@ func (searchResp *SearchResp) Normalized() []byte {
 // Results : to get typed data
 func (searchResp *SearchResp) Results() []map[string]string {
 	var results []map[string]string
-	rows := searchResp.Data().PrimaryQueryResult.RelevantResults.Table.Rows
-	for _, row := range rows {
+	data := searchResp.Data()
+	if data.PrimaryQueryResult == nil ||
+		data.PrimaryQueryResult.RelevantResults == nil ||
+		data.PrimaryQueryResult.RelevantResults.Table == nil {
+		return results
+	}
+	for _, row := range data.PrimaryQueryResult.RelevantResults.Table.Rows {
+		if row == nil {
+			continue
+		}
 		rowMap := map[string]string{}
 		for _, cell := range row.Cells {
+			if cell == nil {
+				continue
+			}
 			rowMap[cell.Key] = cell.Value
 		}
 		results = append(results, rowMap)

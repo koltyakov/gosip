@@ -248,7 +248,7 @@ func (list *List) RenderListData(viewXML string) (RenderListDataResp, error) {
 	client := NewHTTPClient(list.client)
 	apiURL, _ := url.Parse(fmt.Sprintf("%s/RenderListData(@viewXml)", list.endpoint))
 	query := apiURL.Query()
-	query.Set("@viewXml", `'`+TrimMultiline(viewXML)+`'`)
+	query.Set("@viewXml", `'`+odataQuote(TrimMultiline(viewXML))+`'`)
 	apiURL.RawQuery = query.Encode()
 	data, err := client.Post(apiURL.String(), nil, list.config)
 	if err != nil {

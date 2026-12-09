@@ -5,20 +5,26 @@
 package ondemand
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
+	"sync"
 
 	"github.com/koltyakov/gosip"
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/cpass"
 )
 
 var (
-	cookieCache = map[string]*Cookies{} // ToDo: Replace with sync.Map
-	crypter     = cpass.Cpass("")
+	cacheMu     sync.Mutex              // guards cookieCache
+	cookieCache = map[string]*Cookies{} // by site host
+	flows       authutil.Flows
+
+	// authFlow is the interactive sign in, replaceable in tests
+	authFlow = (*AuthCnfg).onDemandAuthFlow
 )
 
 // AuthCnfg - On-Demand auth config structure
@@ -57,10 +63,27 @@ func (c *AuthCnfg) WriteConfig(privateFile string) error {
 
 // GetAuth authenticates, receives access token
 func (c *AuthCnfg) GetAuth() (string, int64, error) {
-	u, _ := url.Parse(c.SiteURL)
+	return c.getAuth(context.Background())
+}
+
+func (c *AuthCnfg) getAuth(ctx context.Context) (string, int64, error) {
+	host, err := c.cacheKey()
+	if err != nil {
+		return "", 0, err
+	}
 
 	// Check cached cookie per host
-	cookies := cookieCache[u.Host]
+	if cookies := getCachedCookies(host); cookies != nil && !cookies.isExpired() {
+		return cookies.toString(), cookies.getExpire(), nil
+	}
+
+	return flows.Do(ctx, host, func(work context.Context) (string, int64, error) {
+		return c.signIn(work, host)
+	})
+}
+
+func (c *AuthCnfg) signIn(ctx context.Context, host string) (string, int64, error) {
+	cookies := getCachedCookies(host)
 
 	// Check disk cache
 	if cookies == nil {
@@ -70,28 +93,71 @@ func (c *AuthCnfg) GetAuth() (string, int64, error) {
 	if cookies != nil {
 		// Return cached cookie if not expired
 		if !cookies.isExpired() {
+			setCachedCookies(host, cookies)
 			return cookies.toString(), cookies.getExpire(), nil
 		}
 		// Expired, try to refresh
-		cookies, err := c.onDemandAuthFlow(cookies)
-		if err == nil {
+		refreshed, err := authFlow(c, ctx, cookies)
+		if err == nil && refreshed.usable() {
 			// Cache refreshed cookie
-			_ = c.cacheCookieToDisk(cookies)
+			_ = c.cacheCookieToDisk(refreshed)
+			setCachedCookies(host, refreshed)
 			// Return refreshed token
-			return cookies.toString(), cookies.getExpire(), nil
+			return refreshed.toString(), refreshed.getExpire(), nil
 		}
 		// Failed to refresh, initiating for the device auth flow
 	}
 
-	cookies, err := c.onDemandAuthFlow(nil)
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
+	cookies, err := authFlow(c, ctx, nil)
 	if err != nil {
 		return "", 0, err
+	}
+	if !cookies.usable() {
+		return "", 0, fmt.Errorf("no live authentication cookies received")
 	}
 
 	_ = c.cacheCookieToDisk(cookies)
 
-	cookieCache[u.Host] = cookies
+	setCachedCookies(host, cookies)
 	return cookies.toString(), cookies.getExpire(), nil
+}
+
+func getCachedCookies(host string) *Cookies {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	return cookieCache[host]
+}
+
+func setCachedCookies(host string, cookies *Cookies) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	cookieCache[host] = cookies
+}
+
+func (c *AuthCnfg) argsHash() string {
+	if c.ChromeArgs == nil {
+		return ""
+	}
+	args := chromeArgs(*c.ChromeArgs)
+	if len(args) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(args)
+	return authutil.SecretHash(string(raw))
+}
+
+func (c *AuthCnfg) cacheKey() (string, error) {
+	host, err := authutil.SiteHost(c.SiteURL)
+	if err != nil {
+		return "", err
+	}
+	if hash := c.argsHash(); hash != "" {
+		return host + "@" + hash, nil
+	}
+	return host, nil
 }
 
 // GetSiteURL gets SharePoint siteURL
@@ -100,10 +166,18 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "ondemand" }
 
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&ondemand.AuthCnfg{SiteURL:%q, ChromeArgsHash:%q}", c.SiteURL, c.argsHash())
+}
+
 // SetAuth authenticates request
 // noinspection ALL
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
-	authCookie, _, err := c.GetAuth()
+	authCookie, _, err := c.getAuth(req.Context())
 	if err != nil {
 		return err
 	}
@@ -115,47 +189,57 @@ func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error 
 
 // CleanCookieCache removes cookie information
 func (c *AuthCnfg) CleanCookieCache() error {
-	cookieCachePath := c.getCookieCachePath()
-	u, err := url.Parse(c.SiteURL)
+	cookieCachePath, err := c.getCookieCachePath()
+	if err != nil {
+		return err
+	}
+	host, err := c.cacheKey()
 	if err != nil {
 		return err
 	}
 
-	delete(cookieCache, u.Host)
-	if err := os.Remove(cookieCachePath); err != nil {
-		return err
-	}
-	return nil
+	return flows.Clear(host, func() error {
+		cacheMu.Lock()
+		delete(cookieCache, host)
+		cacheMu.Unlock()
+		return os.Remove(cookieCachePath)
+	})
 }
 
 // cacheCookieToDisk writes serialized cookies to temporary cache file
 func (c *AuthCnfg) cacheCookieToDisk(cookies *Cookies) error {
-	tmpDir := filepath.Join(os.TempDir(), "gosip")
-	cookieCachePath := c.getCookieCachePath()
+	cookieCachePath, err := c.getCookieCachePath()
+	if err != nil {
+		return err
+	}
 
 	cookieCache, err := json.Marshal(cookies)
 	if err != nil {
 		return err
 	}
-	cookieCacheE, _ := crypter.Encode(string(cookieCache))
-	cookieCache = []byte(cookieCacheE)
-
-	_ = os.MkdirAll(tmpDir, os.ModePerm)
-	if err := os.WriteFile(cookieCachePath, cookieCache, 0644); err != nil {
+	cookieCacheE, err := cpass.Cpass("").Encode(string(cookieCache))
+	if err != nil {
 		return err
 	}
-	return nil
+
+	return authutil.WriteCacheFile(cookieCachePath, []byte(cookieCacheE))
 }
 
 // getCookieDiskCache reads cookies from temporary cache file
 func (c *AuthCnfg) getCookieDiskCache() (*Cookies, error) {
-	cookieCachePath := c.getCookieCachePath()
-
-	cookieCache, err := os.ReadFile(cookieCachePath)
+	cookieCachePath, err := c.getCookieCachePath()
 	if err != nil {
 		return nil, err
 	}
-	cookieCacheD, _ := crypter.Decode(string(cookieCache))
+
+	cookieCache, err := authutil.ReadCacheFile(cookieCachePath)
+	if err != nil {
+		return nil, err
+	}
+	cookieCacheD, err := cpass.Cpass("").Decode(string(cookieCache))
+	if err != nil {
+		return nil, err
+	}
 	cookieCache = []byte(cookieCacheD)
 
 	cookies := &Cookies{}
@@ -167,8 +251,10 @@ func (c *AuthCnfg) getCookieDiskCache() (*Cookies, error) {
 }
 
 // getCookieCachePath gets local file system file path with token cache
-func (c *AuthCnfg) getCookieCachePath() string {
-	tmpDir := filepath.Join(os.TempDir(), "gosip")
-	u, _ := url.Parse(c.SiteURL)
-	return filepath.Join(tmpDir, c.GetStrategy()+"_"+u.Host)
+func (c *AuthCnfg) getCookieCachePath() (string, error) {
+	host, err := c.cacheKey()
+	if err != nil {
+		return "", err
+	}
+	return authutil.CachePath(c.GetStrategy() + "_" + authutil.SafeComponent(host))
 }

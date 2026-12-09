@@ -5,24 +5,34 @@
 package device
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
+	"github.com/Azure/go-autorest/autorest"
 	"github.com/Azure/go-autorest/autorest/adal"
 	"github.com/Azure/go-autorest/autorest/azure/auth"
 	"github.com/koltyakov/gosip"
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/cpass"
 )
 
 var (
-	tokenCache = map[string]*adal.ServicePrincipalToken{} // ToDo: Replace with sync.Map
-	crypter    = cpass.Cpass("")
+	cacheMu    sync.Mutex                                 // guards tokenCache
+	tokenCache = map[string]*adal.ServicePrincipalToken{} // by tokenCacheKey
+	flows      authutil.Flows
 )
+
+// tokenExpiryMargin is how long before expiry a cached token is refreshed
+const tokenExpiryMargin = time.Minute
 
 // AuthCnfg - AAD Device Flow auth config structure
 /* Config sample:
@@ -67,24 +77,40 @@ func (c *AuthCnfg) WriteConfig(privateFile string) error {
 
 // GetAuth authenticates, receives access token
 func (c *AuthCnfg) GetAuth() (string, int64, error) {
-	u, _ := url.Parse(c.SiteURL)
-	resource := fmt.Sprintf("https://%s", u.Host)
+	return c.getAuth(context.Background())
+}
 
-	// Check cached token per resource
-	token := tokenCache[resource]
+func (c *AuthCnfg) getAuth(ctx context.Context) (string, int64, error) {
+	resource, err := c.resource()
+	if err != nil {
+		return "", 0, err
+	}
+	key := c.tokenCacheKey(resource)
+
+	// Even Token() takes ADAL's refresh lock. Read it inside the shared
+	// flow so a waiter can cancel while another caller is refreshing.
+	return flows.Do(ctx, key, func(work context.Context) (string, int64, error) {
+		return c.signIn(work, key, resource)
+	})
+}
+
+func (c *AuthCnfg) signIn(ctx context.Context, key, resource string) (string, int64, error) {
+	token := getCachedToken(key)
 
 	// Check disk cache
 	if token == nil {
-		token, _ = c.getTokenDiskCache()
+		if token, _ = c.getTokenDiskCache(resource); token != nil {
+			setCachedToken(key, token)
+		}
 	}
 
 	if token != nil {
 		// Return cached token if not expired
-		if !token.Token().IsExpired() {
-			return token.Token().AccessToken, token.Token().Expires().Unix(), nil
+		if current := token.Token(); !current.WillExpireIn(tokenExpiryMargin) {
+			return current.AccessToken, current.Expires().Unix(), nil
 		}
 		// Expired, try to refresh
-		if err := token.Refresh(); err == nil {
+		if err := token.RefreshWithContext(ctx); err == nil {
 			// Cache refreshed token
 			_ = c.cacheTokenToDisk(token)
 			// Return refreshed token
@@ -96,15 +122,65 @@ func (c *AuthCnfg) GetAuth() (string, int64, error) {
 	config := auth.NewDeviceFlowConfig(c.ClientID, c.TenantID)
 	config.Resource = resource
 
-	token, err := config.ServicePrincipalToken()
+	token, err := deviceLogin(ctx, config)
 	if err != nil {
 		return "", 0, err
 	}
 
 	_ = c.cacheTokenToDisk(token)
 
-	tokenCache[resource] = token
+	setCachedToken(key, token)
 	return token.Token().AccessToken, token.Token().Expires().Unix(), nil
+}
+
+// resource is the token audience, SharePoint host root
+func (c *AuthCnfg) resource() (string, error) {
+	host, err := authutil.SiteHost(c.SiteURL)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("https://%s", host), nil
+}
+
+// tokenCacheKey identifies a token by resource, tenant and app
+func (c *AuthCnfg) tokenCacheKey(resource string) string {
+	return fmt.Sprintf("%q@%q@%q", resource, c.TenantID, c.ClientID)
+}
+
+func getCachedToken(key string) *adal.ServicePrincipalToken {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	return tokenCache[key]
+}
+
+func setCachedToken(key string, token *adal.ServicePrincipalToken) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	tokenCache[key] = token
+}
+
+// Use the context-aware operations underlying DeviceFlowConfig.ServicePrincipalToken.
+func deviceLogin(ctx context.Context, config auth.DeviceFlowConfig) (*adal.ServicePrincipalToken, error) {
+	oauth, err := adal.NewOAuthConfig(config.AADEndpoint, config.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	client := &autorest.Client{}
+	code, err := adal.InitiateDeviceAuthWithContext(ctx, client, *oauth, config.ClientID, config.Resource)
+	if err != nil {
+		return nil, err
+	}
+	if code.Interval == nil {
+		return nil, fmt.Errorf("device code response has no polling interval")
+	}
+	if code.Message != nil {
+		log.Print(*code.Message)
+	}
+	token, err := adal.WaitForUserCompletionWithContext(ctx, client, code)
+	if err != nil {
+		return nil, err
+	}
+	return adal.NewServicePrincipalTokenFromManualToken(*oauth, config.ClientID, config.Resource, *token)
 }
 
 // GetSiteURL gets SharePoint siteURL
@@ -113,10 +189,18 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "device" }
 
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&device.AuthCnfg{SiteURL:%q, TenantID:%q, ClientID:%q}", c.SiteURL, c.TenantID, c.ClientID)
+}
+
 // SetAuth authenticates request
 // noinspection GoUnusedParameter
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
-	accessToken, _, err := c.GetAuth()
+	accessToken, _, err := c.getAuth(req.Context())
 	if err != nil {
 		return err
 	}
@@ -128,48 +212,122 @@ func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error 
 
 // CleanTokenCache removes token information
 func (c *AuthCnfg) CleanTokenCache() error {
-	tokenCachePath := c.getTokenCachePath()
-
-	// In-memory cache is keyed by resource (see GetAuth)
-	if u, err := url.Parse(c.SiteURL); err == nil {
-		delete(tokenCache, fmt.Sprintf("https://%s", u.Host))
-	}
-	if err := os.Remove(tokenCachePath); err != nil {
+	resource, err := c.resource()
+	if err != nil {
 		return err
 	}
-	return nil
+	key := c.tokenCacheKey(resource)
+	return flows.Clear(key, func() error {
+		cacheMu.Lock()
+		delete(tokenCache, key)
+		cacheMu.Unlock()
+		path, err := c.getTokenCachePath(resource)
+		if err != nil {
+			return err
+		}
+		currentErr := os.Remove(path)
+		legacy, err := c.getLegacyTokenCachePath()
+		if err != nil {
+			return err
+		}
+		_, legacyErr := c.readTokenFile(legacy, resource)
+		switch {
+		case legacyErr == nil:
+			legacyErr = os.Remove(legacy)
+		case errors.Is(legacyErr, errOtherIdentity):
+			legacyErr = os.ErrNotExist
+		}
+		if os.IsNotExist(currentErr) && os.IsNotExist(legacyErr) {
+			return currentErr
+		}
+		if os.IsNotExist(currentErr) {
+			currentErr = nil
+		}
+		if os.IsNotExist(legacyErr) {
+			legacyErr = nil
+		}
+		return errors.Join(currentErr, legacyErr)
+	})
 }
 
 // cacheTokenToDisk writes serialized token to temporary cache file
 func (c *AuthCnfg) cacheTokenToDisk(token *adal.ServicePrincipalToken) error {
-	tmpDir := filepath.Join(os.TempDir(), "gosip")
-	tokenCachePath := c.getTokenCachePath()
+	resource, err := c.resource()
+	if err != nil {
+		return err
+	}
 
 	tokenCache, err := token.MarshalJSON()
 	if err != nil {
 		return err
 	}
-	tokenCacheE, _ := crypter.Encode(string(tokenCache))
-	tokenCache = []byte(tokenCacheE)
-
-	_ = os.MkdirAll(tmpDir, os.ModePerm)
-	if err := os.WriteFile(tokenCachePath, tokenCache, 0644); err != nil {
+	tokenCacheE, err := cpass.Cpass("").Encode(string(tokenCache))
+	if err != nil {
 		return err
 	}
-	return nil
+
+	path, err := c.getTokenCachePath(resource)
+	if err != nil {
+		return err
+	}
+	return authutil.WriteCacheFile(path, []byte(tokenCacheE))
 }
 
-// getTokenDiskCache reads token from temporary cache file
-func (c *AuthCnfg) getTokenDiskCache() (*adal.ServicePrincipalToken, error) {
-	tokenCachePath := c.getTokenCachePath()
-
-	tokenCache, err := os.ReadFile(tokenCachePath)
+// getTokenDiskCache reads token from temporary cache file.
+// Older files are keyed by app only. Check their audience and authority before reuse.
+func (c *AuthCnfg) getTokenDiskCache(resource string) (*adal.ServicePrincipalToken, error) {
+	path, err := c.getTokenCachePath(resource)
 	if err != nil {
 		return nil, err
 	}
-	tokenCacheD, _ := crypter.Decode(string(tokenCache))
+	token, err := c.readTokenFile(path, resource)
+	if err == nil {
+		return token, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, err
+	}
+	legacy, err := c.getLegacyTokenCachePath()
+	if err != nil {
+		return nil, err
+	}
+	return c.readTokenFile(legacy, resource)
+}
+
+var errOtherIdentity = errors.New("cached token is issued for another resource, tenant or app")
+
+func (c *AuthCnfg) readTokenFile(tokenCachePath string, resource string) (*adal.ServicePrincipalToken, error) {
+	tokenCache, err := authutil.ReadCacheFile(tokenCachePath)
+	if err != nil {
+		return nil, err
+	}
+	tokenCacheD, err := cpass.Cpass("").Decode(string(tokenCache))
+	if err != nil {
+		return nil, err
+	}
 	tokenCache = []byte(tokenCacheD)
 
+	meta := struct {
+		ClientID string           `json:"clientID"`
+		OAuth    adal.OAuthConfig `json:"oauth"`
+		Secret   map[string]any   `json:"secret"`
+		Resource string           `json:"resource"`
+	}{}
+	if err := json.Unmarshal(tokenCache, &meta); err != nil {
+		return nil, err
+	}
+	config := auth.NewDeviceFlowConfig(c.ClientID, c.TenantID)
+	expected, err := adal.NewOAuthConfig(config.AADEndpoint, c.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(meta.OAuth.AuthorityEndpoint.String(), expected.AuthorityEndpoint.String()) || !strings.EqualFold(meta.OAuth.TokenEndpoint.String(), expected.TokenEndpoint.String()) || !strings.EqualFold(strings.TrimSuffix(meta.Resource, "/"), resource) || meta.ClientID != c.ClientID {
+		return nil, errOtherIdentity
+	}
+
+	if meta.Secret == nil {
+		return nil, errors.New("invalid cached device credential")
+	}
 	token := &adal.ServicePrincipalToken{}
 	if err := token.UnmarshalJSON(tokenCache); err != nil {
 		return nil, err
@@ -178,7 +336,12 @@ func (c *AuthCnfg) getTokenDiskCache() (*adal.ServicePrincipalToken, error) {
 }
 
 // getTokenCachePath gets local file system file path with token cache
-func (c *AuthCnfg) getTokenCachePath() string {
-	tmpDir := filepath.Join(os.TempDir(), "gosip")
-	return filepath.Join(tmpDir, c.GetStrategy()+"_"+c.ClientID)
+func (c *AuthCnfg) getTokenCachePath(resource string) (string, error) {
+	name := c.GetStrategy() + "_" + authutil.SafeComponent(c.ClientID) + "_" + authutil.SecretHash(c.tokenCacheKey(resource))
+	return authutil.CachePath(name)
+}
+
+// getLegacyTokenCachePath gets token cache file path used by older versions
+func (c *AuthCnfg) getLegacyTokenCachePath() (string, error) {
+	return authutil.CachePath(c.GetStrategy() + "_" + authutil.SafeComponent(c.ClientID))
 }

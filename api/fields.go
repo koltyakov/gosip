@@ -81,7 +81,7 @@ func (fields *Fields) CreateFieldAsXML(schemaXML string, options int) (FieldResp
 func (fields *Fields) GetByID(fieldID string) *Field {
 	return NewField(
 		fields.client,
-		fmt.Sprintf("%s('%s')", fields.endpoint, fieldID),
+		fmt.Sprintf("%s('%s')", fields.endpoint, odataPathStr(fieldID)),
 		fields.config,
 	)
 }
@@ -90,7 +90,7 @@ func (fields *Fields) GetByID(fieldID string) *Field {
 func (fields *Fields) GetByTitle(title string) *Field {
 	return NewField(
 		fields.client,
-		fmt.Sprintf("%s/GetByTitle('%s')", fields.endpoint, title),
+		fmt.Sprintf("%s/GetByTitle('%s')", fields.endpoint, odataPathStr(title)),
 		fields.config,
 	)
 }
@@ -99,7 +99,7 @@ func (fields *Fields) GetByTitle(title string) *Field {
 func (fields *Fields) GetByInternalNameOrTitle(internalName string) *Field {
 	return NewField(
 		fields.client,
-		fmt.Sprintf("%s/GetByInternalNameOrTitle('%s')", fields.endpoint, internalName),
+		fmt.Sprintf("%s/GetByInternalNameOrTitle('%s')", fields.endpoint, odataPathStr(internalName)),
 		fields.config,
 	)
 }

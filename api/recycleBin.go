@@ -66,7 +66,7 @@ func (recycleBin *RecycleBin) Get() (RecycleBinResp, error) {
 func (recycleBin *RecycleBin) GetByID(itemID string) *RecycleBinItem {
 	return NewRecycleBinItem(
 		recycleBin.client,
-		fmt.Sprintf("%s('%s')", recycleBin.endpoint, itemID),
+		fmt.Sprintf("%s('%s')", recycleBin.endpoint, odataPathStr(itemID)),
 		recycleBin.config,
 	)
 }

@@ -46,7 +46,7 @@ func (files *Files) Get() (FilesResp, error) {
 func (files *Files) GetByName(fileName string) *File {
 	return NewFile(
 		files.client,
-		fmt.Sprintf("%s('%s')", files.endpoint, fileName),
+		fmt.Sprintf("%s('%s')", files.endpoint, odataPathStr(fileName)),
 		files.config,
 	)
 }
@@ -54,6 +54,6 @@ func (files *Files) GetByName(fileName string) *File {
 // Add uploads file into the folder
 func (files *Files) Add(name string, content []byte, overwrite bool) (FileResp, error) {
 	client := NewHTTPClient(files.client)
-	endpoint := fmt.Sprintf("%s/Add(overwrite=%t,url='%s')", files.endpoint, overwrite, name)
+	endpoint := fmt.Sprintf("%s/Add(overwrite=%t,url='%s')", files.endpoint, overwrite, odataPathStr(name))
 	return client.Post(endpoint, bytes.NewBuffer(content), files.config)
 }

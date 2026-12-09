@@ -2,6 +2,7 @@ package fba
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/patrickmn/go-cache"
 
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/templates"
 )
 
@@ -21,13 +23,16 @@ var (
 
 // GetAuth gets authentication
 func GetAuth(c *AuthCnfg) (string, int64, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
+	return getAuth(context.Background(), c, c.client.Get(nil))
+}
 
+func getAuth(ctx context.Context, c *AuthCnfg, client *http.Client) (string, int64, error) {
 	parsedURL, err := url.Parse(c.SiteURL)
 	if err != nil {
 		return "", 0, err
+	}
+	if parsedURL.Host == "" {
+		return "", 0, fmt.Errorf("site URL must be absolute, host is missing: %s", c.SiteURL)
 	}
 
 	cacheKey := parsedURL.Host + "@" + c.GetStrategy() + "@" + c.Username + "@" + c.Password
@@ -41,15 +46,14 @@ func GetAuth(c *AuthCnfg) (string, int64, error) {
 		return "", 0, err
 	}
 
-	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer([]byte(soapBody)))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewBuffer([]byte(soapBody)))
 	if err != nil {
 		return "", 0, err
 	}
 
 	req.Header.Set("Content-Type", "text/xml;charset=utf-8")
 
-	// client := &http.Client{}
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", 0, err
 	}
@@ -67,30 +71,43 @@ func GetAuth(c *AuthCnfg) (string, int64, error) {
 	// fmt.Printf("FBA: %s\n", string(res))
 
 	type fbaResponse struct {
-		ErrorCode      string        `xml:"Body>LoginResponse>LoginResult>ErrorCode"`
-		CookieName     string        `xml:"Body>LoginResponse>LoginResult>CookieName"`
-		TimeoutSeconds time.Duration `xml:"Body>LoginResponse>LoginResult>TimeoutSeconds"` //nolint:staticcheck // ST1011: mirrors the SOAP field name
+		ErrorCode      string `xml:"Body>LoginResponse>LoginResult>ErrorCode"`
+		CookieName     string `xml:"Body>LoginResponse>LoginResult>CookieName"`
+		TimeoutSeconds int64  `xml:"Body>LoginResponse>LoginResult>TimeoutSeconds"`
 	}
 	result := &fbaResponse{}
 	if err := xml.Unmarshal(res, &result); err != nil {
-		return "", 0, err
+		return "", 0, fmt.Errorf("unexpected FBA authentication response, status: %d: %w", resp.StatusCode, err)
 	}
 
-	if result.ErrorCode != "NoError" {
+	switch result.ErrorCode {
+	case "NoError":
+	case "PasswordNotMatch":
+		return "", 0, errors.New("password doesn't match")
+	case "":
+		return "", 0, fmt.Errorf("unexpected FBA authentication response, status: %d", resp.StatusCode)
+	default:
 		return "", 0, errors.New(result.ErrorCode)
 	}
 
-	if result.ErrorCode == "PasswordNotMatch" {
-		return "", 0, errors.New("password doesn't not match")
+	cookie := authutil.FindCookie(resp, result.CookieName)
+	if cookie == nil {
+		return "", 0, fmt.Errorf("no authentication cookie received, status: %d", resp.StatusCode)
 	}
 
-	// fmt.Printf("FBA: %s\n", string(result.CookieName))
-
-	authCookie := resp.Header.Get("Set-Cookie") // TODO: parse FBA cookie only (?)
-	expiry := (result.TimeoutSeconds - 60) * time.Second
+	authCookie := authutil.CookiePair(cookie)
+	expiry := authutil.FallbackTTL // FBA can omit or return zero for a session timeout
+	if result.TimeoutSeconds != 0 {
+		expiry = authutil.TTLSeconds(result.TimeoutSeconds)
+	}
+	if expires := authutil.CookieExpiry(cookie); !expires.IsZero() {
+		expiry = min(expiry, authutil.CacheTTL(expires))
+	}
 	exp := time.Now().Add(expiry).Unix()
 
-	storage.Set(cacheKey, authCookie, expiry)
+	if expiry > 0 {
+		storage.Set(cacheKey, authCookie, expiry)
+	}
 
 	return authCookie, exp, nil
 }

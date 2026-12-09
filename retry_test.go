@@ -12,8 +12,7 @@ import (
 )
 
 func TestRetry(t *testing.T) {
-	siteURL := "http://localhost:8989"
-	closer, err := startFakeServer(":8989", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	closer, err := startFakeServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// faking digest response
 		if r.RequestURI == "/_api/ContextInfo" {
 			_, _ = fmt.Fprintf(w, `{"d":{"GetContextWebInformation":{"FormDigestValue":"FAKE","FormDigestTimeoutSeconds":120,"LibraryVersion":"FAKE"}}}`)
@@ -62,6 +61,7 @@ func TestRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	siteURL := closer.URL
 	defer func() { _ = closer.Close() }()
 
 	t.Run("GetRequest", func(t *testing.T) {

@@ -55,9 +55,9 @@ func (terms *Terms) GetByID(termGUID string) *Term {
 func (terms *Terms) Add(name string, guid string, lcid int) (map[string]any, error) {
 	b := terms.csomBuilderEntry().Clone()
 	b.AddObject(csom.NewObjectMethod("CreateTerm", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, name),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(name)),
 		fmt.Sprintf(`<Parameter Type="Number">%d</Parameter>`, lcid),
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, guid),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(guid)),
 	}), nil)
 	b.AddAction(csom.NewQueryWithProps([]string{}), nil)
 	return csomResponse(terms.client, terms.endpoint, terms.config, b)
@@ -82,7 +82,7 @@ type Term struct {
 func (term *Term) csomBuilderEntry() csom.Builder {
 	b := term.csomEntry.Clone()
 	b.AddObject(csom.NewObjectMethod("GetTerm", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, term.id),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(term.id)),
 	}), nil)
 	return b
 }
@@ -99,7 +99,7 @@ func (term *Term) Get() (map[string]any, error) {
 	for _, prop := range term.selectProps {
 		propertyXML := prop
 		if !strings.Contains(prop, "<") {
-			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, prop)
+			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, csomStr(prop))
 		}
 		props = append(props, propertyXML)
 	}
@@ -119,9 +119,9 @@ func (term *Term) Update(properties map[string]any) (map[string]any, error) {
 	for prop, value := range properties {
 		valueXML := fmt.Sprintf("%s", value)
 		if !strings.Contains(prop, "<") {
-			valueXML = fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, value)
+			valueXML = fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(fmt.Sprintf("%s", value)))
 		}
-		b.AddAction(csom.NewSetProperty(prop, valueXML), termObject)
+		b.AddAction(csom.NewSetProperty(csomStr(prop), valueXML), termObject)
 		// scalarProperties = append(scalarProperties, fmt.Sprintf(`<Property Name="%s" ScalarProperty="true" />`, prop))
 	}
 	b.AddAction(csom.NewQueryWithProps([]string{}), termObject) // scalarProperties
@@ -159,12 +159,12 @@ func (term *Term) Move(termSetGUID string, termGUID string) error {
 	childTermObj := objs[len(objs)-1]
 
 	parentObj, _ := b.AddObject(csom.NewObjectMethod("GetTermSet", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termSetGUID),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termSetGUID)),
 	}), storeObj)
 
 	if len(termGUID) > 0 {
 		parentObj, _ = b.AddObject(csom.NewObjectMethod("GetTerm", []string{
-			fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termGUID),
+			fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termGUID)),
 		}), storeObj)
 	}
 

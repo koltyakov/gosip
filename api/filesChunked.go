@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -28,91 +29,92 @@ type FileUploadProgressData struct {
 
 // AddChunked uploads a file in chunks (streaming), is a good fit for large files. Supported starting from SharePoint 2016.
 func (files *Files) AddChunked(name string, stream io.Reader, options *AddChunkedOptions) (FileResp, error) {
-	web := NewSP(files.client).Web().Conf(files.config)
+	// The file is resolved in the web of the files collection
+	web := NewWeb(files.client, getWebEndpoint(files.client, files.endpoint), files.config)
 	var file *File
 	uploadID := uuid.New().String()
 
-	cancelUpload := func(file *File, uploadID string) error {
-		if err := file.cancelUpload(uploadID); err != nil {
-			return err
+	cancelUpload := func() error {
+		if file != nil {
+			if err := file.cancelUpload(uploadID); err != nil {
+				return err
+			}
 		}
 		return fmt.Errorf("file upload was canceled")
 	}
 
-	// Default props
-	if options == nil {
-		options = &AddChunkedOptions{
-			Overwrite: true,
-			ChunkSize: 10485760,
-		}
+	// Default props, applied to a local copy not to modify the caller's options
+	opts := AddChunkedOptions{
+		Overwrite: true,
+		ChunkSize: 10485760,
 	}
-	if options.Progress == nil {
-		options.Progress = func(data *FileUploadProgressData) bool {
+	if options != nil {
+		opts = *options
+	}
+	if opts.Progress == nil {
+		opts.Progress = func(data *FileUploadProgressData) bool {
 			return true
 		}
 	}
-	if options.ChunkSize == 0 {
-		options.ChunkSize = 10485760
+	if opts.ChunkSize <= 0 {
+		opts.ChunkSize = 10485760
 	}
 
 	progress := &FileUploadProgressData{
 		UploadID:    uploadID,
 		Stage:       "starting",
-		ChunkSize:   options.ChunkSize,
+		ChunkSize:   opts.ChunkSize,
 		BlockNumber: 0,
 		FileOffset:  0,
 	}
 
-	slot := make([]byte, options.ChunkSize)
-	for {
-		size, err := io.ReadFull(stream, slot)
-		if err == io.EOF {
+	slot := make([]byte, opts.ChunkSize)
+	var size int
+	var readErr error
+	for readErr == nil {
+		// ReadFull conflates a short final chunk with a truncated source and
+		// drops an error returned alongside the last bytes of a full chunk.
+		for size < len(slot) && readErr == nil {
+			var n int
+			n, readErr = stream.Read(slot[size:])
+			size += n
+		}
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			if file != nil {
+				readErr = errors.Join(readErr, file.cancelUpload(uploadID))
+			}
+			return nil, fmt.Errorf("unable to read file stream: %w", readErr)
+		}
+		if size < len(slot) {
 			break
-		}
-		chunk := slot[:size]
-
-		// Upload in a call if file size is less than chunk size
-		if size < options.ChunkSize && progress.BlockNumber == 0 {
-			return files.Add(name, chunk, options.Overwrite)
-		}
-
-		// Finishing uploading chunked file
-		if size < options.ChunkSize && progress.BlockNumber > 0 {
-			progress.Stage = "finishing"
-			if !options.Progress(progress) {
-				return nil, cancelUpload(file, uploadID)
-			}
-			if file == nil {
-				return nil, fmt.Errorf("can't get file object")
-			}
-			return file.finishUpload(uploadID, progress.FileOffset, chunk)
 		}
 
 		// Initial chunked upload
-		if progress.BlockNumber == 0 {
+		if file == nil {
 			progress.Stage = "starting"
-			if !options.Progress(progress) {
-				return nil, fmt.Errorf("file upload was canceled") // cancelUpload(file, uploadID)
+			if !opts.Progress(progress) {
+				return nil, cancelUpload()
 			}
-			fileResp, err := files.Add(name, nil, options.Overwrite)
+			fileResp, err := files.Add(name, nil, opts.Overwrite)
 			if err != nil {
 				return nil, err
 			}
-			file = web.GetFile(fileResp.Data().ServerRelativeURL)
-			offset, err := file.startUpload(uploadID, chunk)
+			serverRelativeURL := fileResp.Data().ServerRelativeURL
+			if serverRelativeURL == "" {
+				return nil, fmt.Errorf("can't get file object")
+			}
+			file = web.GetFile(serverRelativeURL)
+			offset, err := file.startUpload(uploadID, slot)
 			if err != nil {
 				return nil, err
 			}
 			progress.FileOffset = offset
 		} else { // or continue chunk upload
 			progress.Stage = "continue"
-			if !options.Progress(progress) {
-				return nil, cancelUpload(file, uploadID)
+			if !opts.Progress(progress) {
+				return nil, cancelUpload()
 			}
-			if file == nil {
-				return nil, fmt.Errorf("can't get file object")
-			}
-			offset, err := file.continueUpload(uploadID, progress.FileOffset, chunk)
+			offset, err := file.continueUpload(uploadID, progress.FileOffset, slot)
 			if err != nil {
 				return nil, err
 			}
@@ -120,16 +122,22 @@ func (files *Files) AddChunked(name string, stream io.Reader, options *AddChunke
 		}
 
 		progress.BlockNumber++
+		size = 0
+	}
+
+	if file == nil && size > 0 {
+		// A non-empty file smaller than one chunk uses the ordinary upload API.
+		return files.Add(name, slot[:size], opts.Overwrite)
 	}
 
 	progress.Stage = "finishing"
-	if !options.Progress(progress) {
-		return nil, cancelUpload(file, uploadID)
+	if !opts.Progress(progress) {
+		return nil, cancelUpload()
 	}
 	if file == nil {
-		return nil, fmt.Errorf("can't get file object")
+		return files.Add(name, nil, opts.Overwrite)
 	}
-	return file.finishUpload(uploadID, progress.FileOffset, nil)
+	return file.finishUpload(uploadID, progress.FileOffset, slot[:size])
 }
 
 // startUpload starts uploading a document using chunk API

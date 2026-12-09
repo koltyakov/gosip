@@ -58,7 +58,7 @@ func (contentTypes *ContentTypes) Get() (ContentTypesResp, error) {
 func (contentTypes *ContentTypes) GetByID(contentTypeID string) *ContentType {
 	return NewContentType(
 		contentTypes.client,
-		fmt.Sprintf("%s('%s')", contentTypes.endpoint, contentTypeID),
+		fmt.Sprintf("%s('%s')", contentTypes.endpoint, odataPathStr(contentTypeID)),
 		contentTypes.config,
 	)
 }
@@ -81,11 +81,15 @@ func (contentTypes *ContentTypes) Create(contentTypeInfo *ContentTypeCreationInf
 	ctsObj, _ := b.AddObject(csom.NewObject(`<Property Id="{{.ID}}" ParentId="{{.ParentID}}" Name="ContentTypes" />`), nil)
 
 	parentContentTypeID := 0
+	if contentTypeInfo == nil {
+		return "", fmt.Errorf("content type creation info is not provided")
+	}
+
 	if contentTypeInfo.ParentContentTypeID != "" {
 		pCtObj, _ := b.AddObject(csom.NewObject(`
 			<Method Id="{{.ID}}" ParentId="{{.ParentID}}" Name="GetById">
 				<Parameters>
-					<Parameter Type="String">`+contentTypeInfo.ParentContentTypeID+`</Parameter>
+					<Parameter Type="String">`+csomStr(contentTypeInfo.ParentContentTypeID)+`</Parameter>
 				</Parameters>
 			</Method>
 		`), ctsObj)
@@ -98,7 +102,7 @@ func (contentTypes *ContentTypes) Create(contentTypeInfo *ContentTypeCreationInf
 
 	ctIDProp := `<Property Name="Id" Type="Null" />`
 	if contentTypeInfo.ID != "" {
-		ctIDProp = `<Property Name="Id" Type="String">` + contentTypeInfo.ID + `</Property>`
+		ctIDProp = `<Property Name="Id" Type="String">` + csomStr(contentTypeInfo.ID) + `</Property>`
 	}
 	pctIDProp := `<Property Name="ParentContentType" Type="Null" />`
 	if contentTypeInfo.ParentContentTypeID != "" {
@@ -110,9 +114,9 @@ func (contentTypes *ContentTypes) Create(contentTypeInfo *ContentTypeCreationInf
 			<Parameters>
 				<Parameter TypeId="{168f3091-4554-4f14-8866-b20d48e45b54}">
 					`+ctIDProp+`
-					<Property Name="Name" Type="String">`+contentTypeInfo.Name+`</Property>
-					<Property Name="Group" Type="String">`+contentTypeInfo.Group+`</Property>
-					<Property Name="Description" Type="String">`+contentTypeInfo.Description+`</Property>
+					<Property Name="Name" Type="String">`+csomStr(contentTypeInfo.Name)+`</Property>
+					<Property Name="Group" Type="String">`+csomStr(contentTypeInfo.Group)+`</Property>
+					<Property Name="Description" Type="String">`+csomStr(contentTypeInfo.Description)+`</Property>
 					`+pctIDProp+`
 				</Parameter>
 			</Parameters>
@@ -123,14 +127,17 @@ func (contentTypes *ContentTypes) Create(contentTypeInfo *ContentTypeCreationInf
 
 	csomPkg, err := b.Compile()
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 
 	resp, err := client.ProcessQuery(contentTypes.client.AuthCnfg.GetSiteURL(), bytes.NewBuffer([]byte(csomPkg)), contentTypes.config)
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 	rgx := regexp.MustCompile(`:contenttype:(.*?)"`)
 	rs := rgx.FindStringSubmatch(string(resp))
+	if len(rs) < 2 {
+		return "", fmt.Errorf("can't get created content type ID from the response")
+	}
 	return rs[1], nil
 }

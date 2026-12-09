@@ -116,7 +116,7 @@ func (site *Site) RootWeb() *Web {
 
 // OpenWebByID gets a Web data object by its ID (GUID)
 func (site *Site) OpenWebByID(webID string) (WebResp, error) {
-	endpoint := fmt.Sprintf("%s/OpenWebById('%s')", site.endpoint, webID)
+	endpoint := fmt.Sprintf("%s/OpenWebById('%s')", site.endpoint, odataPathStr(webID))
 	client := NewHTTPClient(site.client)
 	return client.Post(endpoint, nil, site.config)
 }

@@ -54,7 +54,7 @@ func (views *Views) Add(body []byte) (ViewResp, error) {
 func (views *Views) GetByID(viewID string) *View {
 	return NewView(
 		views.client,
-		fmt.Sprintf("%s('%s')", views.endpoint, viewID),
+		fmt.Sprintf("%s('%s')", views.endpoint, odataPathStr(viewID)),
 		views.config,
 	)
 }
@@ -63,7 +63,7 @@ func (views *Views) GetByID(viewID string) *View {
 func (views *Views) GetByTitle(title string) *View {
 	return NewView(
 		views.client,
-		fmt.Sprintf("%s/GetByTitle('%s')", views.endpoint, title),
+		fmt.Sprintf("%s/GetByTitle('%s')", views.endpoint, odataPathStr(title)),
 		views.config,
 	)
 }

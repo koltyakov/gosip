@@ -9,12 +9,14 @@ package adfs
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 
 	"github.com/koltyakov/gosip"
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/cpass"
 )
 
@@ -55,8 +57,9 @@ type AuthCnfg struct {
 	AdfsURL      string `json:"adfsUrl"`
 	AdfsCookie   string `json:"adfsCookie"`
 
-	masterKey string
-	client    *http.Client
+	masterKey     string
+	client        authutil.BoundClient
+	defaultCookie bool // ParseConfig supplies FedAuth when no cookie name is specified
 }
 
 // ReadConfig reads private config with auth options
@@ -73,8 +76,17 @@ func (c *AuthCnfg) ReadConfig(privateFile string) error {
 
 // ParseConfig parses credentials from a provided JSON byte array content
 func (c *AuthCnfg) ParseConfig(byteValue []byte) error {
-	if err := json.Unmarshal(byteValue, &c); err != nil {
+	var config struct {
+		*AuthCnfg
+		Cookie *string `json:"adfsCookie"`
+	}
+	config.AuthCnfg = c
+	if err := json.Unmarshal(byteValue, &config); err != nil {
 		return err
+	}
+	if config.Cookie != nil {
+		c.AdfsCookie = *config.Cookie
+		c.defaultCookie = false
 	}
 	crypt := cpass.Cpass(c.masterKey)
 	pass, err := crypt.Decode(c.Password)
@@ -88,6 +100,7 @@ func (c *AuthCnfg) ParseConfig(byteValue []byte) error {
 
 	if c.AdfsCookie == "" {
 		c.AdfsCookie = "FedAuth"
+		c.defaultCookie = true
 	}
 
 	return nil
@@ -107,7 +120,7 @@ func (c *AuthCnfg) WriteConfig(privateFile string) error {
 		Password:     pass,
 		RelyingParty: c.RelyingParty,
 		AdfsURL:      c.AdfsURL,
-		AdfsCookie:   c.AdfsCookie,
+		AdfsCookie:   c.configuredCookie(),
 	}
 	file, _ := json.MarshalIndent(config, "", "  ")
 	return os.WriteFile(privateFile, file, 0644)
@@ -125,13 +138,26 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "adfs" }
 
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&adfs.AuthCnfg{SiteURL:%q, Domain:%q, Username:%q, RelyingParty:%q, AdfsURL:%q, AdfsCookie:%q, PasswordHash:%q}", c.SiteURL, c.Domain, c.Username, c.RelyingParty, c.AdfsURL, c.configuredCookie(), authutil.SecretHash(c.Password))
+}
+
+func (c *AuthCnfg) configuredCookie() string {
+	if c.defaultCookie && c.AdfsCookie == "FedAuth" {
+		return ""
+	}
+	return c.AdfsCookie
+}
+
 // SetAuth authenticate request
 // noinspection GoUnusedParameter
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
-	if c.client == nil {
-		c.client = &httpClient.Client
-	}
-	authCookie, _, err := c.GetAuth()
+	client := c.client.Get(httpClient)
+	authCookie, _, err := getAuth(req.Context(), c, client)
 	if err != nil {
 		return err
 	}

@@ -43,8 +43,8 @@ func (termGroups *TermGroups) GetByID(groupGUID string) *TermGroup {
 func (termGroups *TermGroups) Add(name string, guid string) (map[string]any, error) {
 	b := termGroups.csomEntry.Clone()
 	b.AddObject(csom.NewObjectMethod("CreateGroup", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, name),
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, guid),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(name)),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(guid)),
 	}), nil)
 	b.AddAction(csom.NewQueryWithProps([]string{}), nil)
 	return csomResponse(termGroups.client, termGroups.endpoint, termGroups.config, b)
@@ -69,7 +69,7 @@ type TermGroup struct {
 func (termGroup *TermGroup) csomBuilderEntry() csom.Builder {
 	b := termGroup.csomEntry.Clone()
 	b.AddObject(csom.NewObjectMethod("GetGroup", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termGroup.id),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termGroup.id)),
 	}), nil)
 	return b
 }
@@ -86,7 +86,7 @@ func (termGroup *TermGroup) Get() (map[string]any, error) {
 	for _, prop := range termGroup.selectProps {
 		propertyXML := prop
 		if !strings.Contains(prop, "<") {
-			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, prop)
+			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, csomStr(prop))
 		}
 		props = append(props, propertyXML)
 	}

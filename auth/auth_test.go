@@ -6,7 +6,33 @@ import (
 	"testing"
 
 	"github.com/koltyakov/gosip/auth/azurecert"
+	"github.com/koltyakov/gosip/auth/azureenv"
 )
+
+func TestReloadRelativeAzureConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("nested", 0700); err != nil {
+		t.Fatal(err)
+	}
+	cert, env := &azurecert.AuthCnfg{}, &azureenv.AuthCnfg{}
+	for _, dir := range []string{".", "nested"} {
+		path := filepath.Join(dir, "config.json")
+		data := []byte(`{"certPath":"cert.pfx","env":{"AZURE_CERTIFICATE_PATH":"cert.pfx","AZURE_AUTH_LOCATION":"auth.json"}}`)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := cert.ReadConfig(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := env.ReadConfig(path); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(dir, "cert.pfx")
+		if cert.CertPath != want || env.Env["AZURE_CERTIFICATE_PATH"] != want || env.Env["AZURE_AUTH_LOCATION"] != filepath.Join(dir, "auth.json") {
+			t.Fatalf("%s: cert %q, env %v", path, cert.CertPath, env.Env)
+		}
+	}
+}
 
 func TestAuthResolver(t *testing.T) {
 	strategies := []string{

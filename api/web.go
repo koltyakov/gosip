@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/koltyakov/gosip"
@@ -192,7 +193,7 @@ func (web *Web) RootFolder() *Folder {
 func (web *Web) GetList(listURI string) *List {
 	return NewList(
 		web.client,
-		fmt.Sprintf("%s/GetList('%s')", web.endpoint, checkGetRelativeURL(listURI, web.endpoint)),
+		fmt.Sprintf("%s/GetList('%s')", web.endpoint, odataPathStr(checkGetRelativeURL(listURI, web.endpoint))),
 		web.config,
 	)
 }
@@ -202,12 +203,9 @@ func (web *Web) EnsureUser(loginName string) (*UserInfo, error) {
 	client := NewHTTPClient(web.client)
 	endpoint := fmt.Sprintf("%s/EnsureUser", web.endpoint)
 
-	headers := getConfHeaders(web.config)
-	headers["Accept"] = "application/json;odata=verbose"
-
-	body := fmt.Sprintf(`{"logonName": "%s"}`, loginName)
-
-	data, err := client.Post(endpoint, bytes.NewBuffer([]byte(body)), patchConfigHeaders(web.config, headers))
+	conf := patchConfigHeaders(web.config, map[string]string{"Accept": "application/json;odata=verbose"})
+	body := fmt.Sprintf(`{"logonName": %s}`, jsonStringLiteral(loginName))
+	data, err := client.Post(endpoint, strings.NewReader(body), conf)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +291,7 @@ func (web *Web) GetFolderByPath(serverRelativeURL string) *Folder {
 		fmt.Sprintf(
 			"%s/GetFolderByServerRelativePath(decodedUrl='%s')",
 			web.endpoint,
-			EscapePathURI(checkGetRelativeURL(serverRelativeURL, web.endpoint)),
+			strings.ReplaceAll(EscapePathURI(checkGetRelativeURL(serverRelativeURL, web.endpoint)), "?", "%3F"),
 		),
 		web.config,
 	)
@@ -304,7 +302,7 @@ func (web *Web) GetFolderByPath(serverRelativeURL string) *Folder {
 func (web *Web) GetFolderByID(uniqueID string) *Folder {
 	return NewFolder(
 		web.client,
-		fmt.Sprintf("%s/GetFolderByID('%s')", web.endpoint, uniqueID),
+		fmt.Sprintf("%s/GetFolderByID('%s')", web.endpoint, odataPathStr(uniqueID)),
 		web.config,
 	)
 }
@@ -316,7 +314,12 @@ func (web *Web) EnsureFolder(serverRelativeURL string) (FolderResp, error) {
 
 // EnsureFolderByPath is a helper to ensure a folder by its relevant URI, when there was no folder it's created
 func (web *Web) EnsureFolderByPath(serverRelativeURL string) (FolderResp, error) {
-	return ensureFolder(web, serverRelativeURL, serverRelativeURL, "modern")
+	// GetFolderByPath expects decoded names. Accept existing %XX escapes as well as raw paths.
+	path, err := url.PathUnescape(escapeURLBreakers(serverRelativeURL))
+	if err != nil {
+		return nil, err
+	}
+	return ensureFolder(web, path, path, "modern")
 }
 
 // GetFile gets File API instance object by its relevant URI
@@ -357,7 +360,7 @@ func (web *Web) GetFileByPath(serverRelativeURL string) *File {
 func (web *Web) GetFileByID(uniqueID string) *File {
 	return NewFile(
 		web.client,
-		fmt.Sprintf("%s/GetFileByID('%s')", web.endpoint, uniqueID),
+		fmt.Sprintf("%s/GetFileByID('%s')", web.endpoint, odataPathStr(uniqueID)),
 		web.config,
 	)
 }

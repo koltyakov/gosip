@@ -58,17 +58,10 @@ func (items *Items) GetAll() ([]ItemResp, error) {
 
 // Add adds new item in this list. `body` parameter is byte array representation of JSON string payload relevant to item metadata object.
 func (items *Items) Add(body []byte) (ItemResp, error) {
-	body = patchMetadataTypeCB(body, func() string {
-		endpoint := getPriorEndpoint(items.endpoint, "/Items")
-		cacheKey := strings.ToLower(endpoint + "@entitytype")
-		if oDataType, found := storage.Get(cacheKey); found {
-			return oDataType.(string)
-		}
-		list := NewList(items.client, endpoint, nil)
-		oDataType, _ := list.GetEntityType()
-		storage.Set(cacheKey, oDataType, 0)
-		return oDataType
-	})
+	body, err := patchItemMetadataType(items.client, getPriorEndpoint(items.endpoint, "/Items"), items.config, body)
+	if err != nil {
+		return nil, err
+	}
 	client := NewHTTPClient(items.client)
 	return client.Post(items.endpoint, bytes.NewBuffer(body), items.config)
 }
@@ -84,7 +77,7 @@ func (items *Items) GetByID(itemID int) *Item {
 
 // GetByCAML gets items data using CAML query
 func (items *Items) GetByCAML(caml string) (ItemsResp, error) {
-	endpoint := fmt.Sprintf("%s/GetItems", strings.TrimRight(items.endpoint, "/Items"))
+	endpoint := fmt.Sprintf("%s/GetItems", trimSuffixFold(strings.TrimRight(endpointPath(items.endpoint), "/"), "/Items"))
 	apiURL, _ := url.Parse(endpoint)
 	query := url.Values{}
 	for k, v := range items.modifiers.Get() {
@@ -112,6 +105,38 @@ func (items *Items) GetByCAML(caml string) (ItemsResp, error) {
 
 // ToDo:
 // Batch
+
+// patchItemMetadataType patches an item payload with the list item entity type unless the payload already has it
+func patchItemMetadataType(client *gosip.SPClient, listEndpoint string, config *RequestConfig, body []byte) ([]byte, error) {
+	if containsMetadataType(body) {
+		return body, nil
+	}
+	oDataType, err := getListItemEntityType(client, listEndpoint, config)
+	if err != nil {
+		return nil, fmt.Errorf("unable to resolve list item entity type: %w", err)
+	}
+	return patchMetadataType(body, oDataType), nil
+}
+
+// getListItemEntityType resolves list item entity type full name, only successful lookups are cached
+func getListItemEntityType(client *gosip.SPClient, listEndpoint string, config *RequestConfig) (string, error) {
+	cacheKey := strings.ToLower(listEndpoint + "@entitytype")
+	if cached, found := storage.Get(cacheKey); found {
+		if oDataType, ok := cached.(string); ok && oDataType != "" {
+			return oDataType, nil
+		}
+	}
+	list := NewList(client, listEndpoint, readConfig(config))
+	oDataType, err := list.GetEntityType()
+	if err != nil {
+		return "", err
+	}
+	if oDataType == "" {
+		return "", fmt.Errorf("empty list item entity type")
+	}
+	storage.Set(cacheKey, oDataType, 0)
+	return oDataType, nil
+}
 
 // Helper methods
 

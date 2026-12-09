@@ -4,6 +4,7 @@ package anon
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -59,6 +60,14 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "anonymous" }
+
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&anon.AuthCnfg{SiteURL:%q}", c.SiteURL)
+}
 
 // SetAuth : authenticate request
 // noinspection GoUnusedParameter

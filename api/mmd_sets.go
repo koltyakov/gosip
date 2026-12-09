@@ -58,7 +58,7 @@ func (termSets *TermSets) GetByName(termSetName string, lcid int) ([]map[string]
 	}
 
 	b.AddObject(csom.NewObjectMethod("GetTermSetsByName", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termSetName),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termSetName)),
 		fmt.Sprintf(`<Parameter Type="Number">%d</Parameter>`, lcid),
 	}), nil)
 	b.AddAction(csom.NewQueryWithChildProps([]string{}), nil)
@@ -69,8 +69,8 @@ func (termSets *TermSets) GetByName(termSetName string, lcid int) ([]map[string]
 func (termSets *TermSets) Add(name string, guid string, lcid int) (map[string]any, error) {
 	b := termSets.csomBuilderEntry().Clone()
 	b.AddObject(csom.NewObjectMethod("CreateTermSet", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, name),
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, guid),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(name)),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(guid)),
 		fmt.Sprintf(`<Parameter Type="Number">%d</Parameter>`, lcid),
 	}), nil)
 	b.AddAction(csom.NewQueryWithProps([]string{}), nil)
@@ -95,7 +95,7 @@ type TermSet struct {
 func (termSet *TermSet) csomBuilderEntry() csom.Builder {
 	b := termSet.csomEntry.Clone()
 	b.AddObject(csom.NewObjectMethod("GetTermSet", []string{
-		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termSet.id),
+		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termSet.id)),
 	}), nil)
 	return b
 }
@@ -112,7 +112,7 @@ func (termSet *TermSet) Get() (map[string]any, error) {
 	for _, prop := range termSet.selectProps {
 		propertyXML := prop
 		if !strings.Contains(prop, "<") {
-			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, prop)
+			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, csomStr(prop))
 		}
 		props = append(props, propertyXML)
 	}
@@ -149,7 +149,7 @@ func (termSet *TermSet) GetAllTerms() ([]map[string]any, error) {
 	for _, prop := range termSet.selectProps {
 		propertyXML := prop
 		if !strings.Contains(prop, "<") {
-			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, prop)
+			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, csomStr(prop))
 		}
 		props = append(props, propertyXML)
 	}

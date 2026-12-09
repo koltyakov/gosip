@@ -82,7 +82,7 @@ func (fieldLinks *FieldLinks) Get() (FieldLinksResp, error) {
 func (fieldLinks *FieldLinks) GetByID(fieldLinkID string) *FieldLink {
 	return NewFieldLink(
 		fieldLinks.client,
-		fmt.Sprintf("%s('%s')", fieldLinks.endpoint, fieldLinkID),
+		fmt.Sprintf("%s('%s')", fieldLinks.endpoint, odataPathStr(fieldLinkID)),
 		fieldLinks.config,
 	)
 }
@@ -153,10 +153,13 @@ func (fieldLinks *FieldLinks) Add(name string) (string, error) {
 	b := csom.NewBuilder()
 	webObj, _ := b.AddObject(csom.NewObjectProperty("Web"), nil)
 	b.AddObject(csom.NewObjectProperty("Fields"), nil)
-	fieldObj, _ := b.AddObject(csom.NewObjectMethod("GetByInternalNameOrTitle", []string{`<Parameter Type="String">` + name + `</Parameter>`}), nil)
-	fieldID, _ := b.GetObjectID(fieldObj)
+	fieldObj, _ := b.AddObject(csom.NewObjectMethod("GetByInternalNameOrTitle", []string{`<Parameter Type="String">` + csomStr(name) + `</Parameter>`}), nil)
+	fieldID, err := b.GetObjectID(fieldObj)
+	if err != nil {
+		return "", err
+	}
 	b.AddObject(csom.NewObjectProperty("ContentTypes"), webObj)
-	ctObj, _ := b.AddObject(csom.NewObjectMethod("GetById", []string{`<Parameter Type="String">` + fieldLinks.contentTypeID + `</Parameter>`}), nil)
+	ctObj, _ := b.AddObject(csom.NewObjectMethod("GetById", []string{`<Parameter Type="String">` + csomStr(fieldLinks.contentTypeID) + `</Parameter>`}), nil)
 	b.AddObject(csom.NewObject(`<Property Id="{{.ID}}" ParentId="{{.ParentID}}" Name="FieldLinks" />`), nil)
 	addObj, _ := b.AddObject(csom.NewObjectMethod("Add", []string{`
 		<Parameter TypeId="{63fb2c92-8f65-4bbb-a658-b6cd294403f4}">
@@ -178,6 +181,9 @@ func (fieldLinks *FieldLinks) Add(name string) (string, error) {
 	}
 	rgx := regexp.MustCompile(`:fl:(.*?)"`)
 	rs := rgx.FindStringSubmatch(string(resp))
+	if len(rs) < 2 {
+		return "", fmt.Errorf("can't get created field link ID from the response")
+	}
 	fieldLinkID := rs[1]
 
 	return fieldLinkID, nil

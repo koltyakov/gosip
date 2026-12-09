@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 // ODataMods - REST OData Modifiers struct
@@ -61,7 +62,7 @@ func (oData *ODataMods) AddFilter(values string) *ODataMods {
 // AddSkip adds $skiptoken OData modifier
 func (oData *ODataMods) AddSkip(value string) *ODataMods {
 	if oData == nil {
-		oData.mods = map[string]string{}
+		oData = NewODataMods()
 	}
 	if oData.mods == nil {
 		oData.mods = map[string]string{}
@@ -97,12 +98,28 @@ func (oData *ODataMods) AddOrderBy(orderBy string, ascending bool) *ODataMods {
 
 // Endpoint with OData modifiers toURL helper method
 func toURL(endpoint string, modifiers *ODataMods) string {
+	var mods map[string]string
+	if modifiers != nil {
+		mods = modifiers.Get()
+	}
 	apiURL, err := url.Parse(endpoint)
 	if err != nil {
-		return endpoint
+		// Unparsable endpoint, the modifiers are appended to the raw endpoint not to be lost
+		if len(mods) == 0 {
+			return endpoint
+		}
+		query := url.Values{}
+		for k, v := range mods {
+			query.Set(k, TrimMultiline(v))
+		}
+		sep := "?"
+		if strings.Contains(endpoint, "?") {
+			sep = "&"
+		}
+		return endpoint + sep + query.Encode()
 	}
 	query := apiURL.Query() // url.Values{}
-	for k, v := range modifiers.Get() {
+	for k, v := range mods {
 		query.Set(k, TrimMultiline(v))
 	}
 	apiURL.RawQuery = query.Encode()

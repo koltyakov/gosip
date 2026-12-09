@@ -45,7 +45,7 @@ func (folders *Folders) Get() (FoldersResp, error) {
 // Add created a folder with specified name in this folder
 func (folders *Folders) Add(folderName string) (FolderResp, error) {
 	client := NewHTTPClient(folders.client)
-	endpoint := fmt.Sprintf("%s/Add('%s')", folders.endpoint, folderName)
+	endpoint := fmt.Sprintf("%s/Add('%s')", folders.endpoint, odataPathStr(folderName))
 	return client.Post(endpoint, nil, folders.config)
 }
 
@@ -53,7 +53,7 @@ func (folders *Folders) Add(folderName string) (FolderResp, error) {
 func (folders *Folders) GetByName(folderName string) *Folder {
 	return NewFolder(
 		folders.client,
-		fmt.Sprintf("%s('%s')", folders.endpoint, folderName),
+		fmt.Sprintf("%s('%s')", folders.endpoint, odataPathStr(folderName)),
 		folders.config,
 	)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -25,6 +26,9 @@ type Cookie struct {
 func (cookies *Cookies) toString() string {
 	res := ""
 	for _, cookie := range *cookies {
+		if !cookie.live() {
+			continue
+		}
 		if len(res) > 0 {
 			res += "; "
 		}
@@ -34,16 +38,32 @@ func (cookies *Cookies) toString() string {
 }
 
 func (cookies *Cookies) isExpired() bool {
-	for _, check := range cookiesCheck {
-		for _, cookie := range *cookies {
-			if cookie.Name == check {
-				if cookie.isExpired() {
-					return true
-				}
-			}
+	if !cookies.usable() {
+		return true
+	}
+	for _, cookie := range *cookies {
+		if slices.Contains(cookiesCheck, cookie.Name) && cookie.isExpired() {
+			return true
 		}
 	}
-	return len(*cookies) == 0
+	return false
+}
+
+// Sites can use custom authentication cookies. Keep live custom cookies,
+// but never accept a sign-in that deleted one of its authentication cookies.
+func (cookies *Cookies) usable() bool {
+	if cookies == nil {
+		return false
+	}
+	anyLive := false
+	for _, cookie := range *cookies {
+		if cookie.live() {
+			anyLive = true
+		} else if slices.Contains(cookiesCheck, cookie.Name) {
+			return false
+		}
+	}
+	return anyLive
 }
 
 func (cookies *Cookies) getExpire() int64 {
@@ -52,13 +72,17 @@ func (cookies *Cookies) getExpire() int64 {
 		for _, cookie := range *cookies {
 			if cookie.Name == check {
 				e := cookie.getExpire()
-				if exp == -1 || e < exp {
+				if e != -1 && (exp == -1 || e < exp) {
 					exp = e
 				}
 			}
 		}
 	}
 	return exp
+}
+
+func (cookie *Cookie) live() bool {
+	return cookie.Name != "" && cookie.Value != "" && (cookie.Expires == -1 || cookie.getExpire() > time.Now().Unix())
 }
 
 func (cookie *Cookie) isExpired() bool {

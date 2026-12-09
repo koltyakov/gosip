@@ -131,6 +131,7 @@ func baseTransport(custom http.RoundTripper) http.RoundTripper {
 // GoString provides a stable representation of the config for `%#v` formatting.
 // gosip caches digests by `%#v` of auth configs; runtime state (transport, mutex)
 // must not be part of it, it's mutated by concurrent requests. Secrets are omitted.
+// Embedding strategies with additional identity fields must override GoString.
 func (c *AuthCnfg) GoString() string {
 	return fmt.Sprintf("&ntlm.AuthCnfg{SiteURL:%q, Domain:%q, Username:%q}", c.SiteURL, c.Domain, c.Username)
 }

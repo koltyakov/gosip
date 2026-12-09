@@ -158,8 +158,17 @@ func (changes *Changes) GetChanges(changeQuery *ChangeQuery) (*ChangesResp, erro
 		if len(result.data) == 0 {
 			return nil, fmt.Errorf("can't get next page of an empty collection")
 		}
-		changeQuery.ChangeTokenStart = result.data[len(result.data)-1].ChangeToken.StringValue
-		return changes.GetChanges(changeQuery)
+		// A copy, the caller's query must not be modified
+		nextQuery := &ChangeQuery{}
+		if changeQuery != nil {
+			*nextQuery = *changeQuery
+		}
+		lastChange := result.data[len(result.data)-1]
+		if lastChange == nil || lastChange.ChangeToken == nil {
+			return nil, fmt.Errorf("can't get change token of the last change")
+		}
+		nextQuery.ChangeTokenStart = lastChange.ChangeToken.StringValue
+		return changes.GetChanges(nextQuery)
 	}
 
 	return result, nil

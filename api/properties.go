@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/koltyakov/gosip"
@@ -50,6 +50,8 @@ func (properties *Properties) Get() (PropsResp, error) {
 
 // GetProps gets specific props values
 func (properties *Properties) GetProps(props []string) (map[string]string, error) {
+	// A copy, the caller's slice must not be modified
+	props = slices.Clone(props)
 	for indx, prop := range props {
 		key := strings.ReplaceAll(strings.ReplaceAll(prop, "_x005f_", "_"), "_", "_x005f_")
 		props[indx] = key
@@ -110,7 +112,7 @@ func (properties *Properties) setWebProps(props map[string]string) error {
 	// ToDo: exclude extra call to site and web metadata
 	web := NewWeb(properties.client, getPriorEndpoint(properties.endpoint, "/AllProperties"), properties.config)
 
-	site := NewSP(properties.client).Site()
+	site := NewSite(properties.client, getSiteEndpoint(properties.client, properties.endpoint), properties.config)
 	siteR, err := site.Select("Id").Get()
 	if err != nil {
 		return err
@@ -128,8 +130,8 @@ func (properties *Properties) setWebProps(props map[string]string) error {
 	propsObj, _ := b.AddObject(csom.NewObjectProperty("AllProperties"), nil)
 	for key, val := range props {
 		b.AddAction(csom.NewActionMethod("SetFieldValue", []string{
-			`<Parameter Type="String">` + key + `</Parameter>`,
-			`<Parameter Type="String">` + val + `</Parameter>`,
+			`<Parameter Type="String">` + csomStr(key) + `</Parameter>`,
+			`<Parameter Type="String">` + csomStr(val) + `</Parameter>`,
 		}), propsObj)
 	}
 
@@ -140,8 +142,6 @@ func (properties *Properties) setWebProps(props map[string]string) error {
 
 	client := NewHTTPClient(properties.client)
 	_, err = client.ProcessQuery(properties.client.AuthCnfg.GetSiteURL(), bytes.NewBuffer([]byte(csomPkg)), properties.config)
-
-	printNoScriptWarning(properties.endpoint, err)
 	return err
 }
 
@@ -150,10 +150,10 @@ func (properties *Properties) setFolderProps(props map[string]string) error {
 	// ToDo: exclude extra call to site, web and folder metadata
 	identity := ""
 
-	web := NewWeb(properties.client, getIncludeEndpoint(properties.endpoint, "/Web"), properties.config)
+	web := NewWeb(properties.client, getWebEndpoint(properties.client, properties.endpoint), properties.config)
 	folder := NewFolder(properties.client, getPriorEndpoint(properties.endpoint, "/Properties"), properties.config)
 
-	site := NewSP(properties.client).Site()
+	site := NewSite(properties.client, getSiteEndpoint(properties.client, properties.endpoint), properties.config)
 	siteR, err := site.Select("Id").Get()
 	if err != nil {
 		return err
@@ -177,8 +177,8 @@ func (properties *Properties) setFolderProps(props map[string]string) error {
 	propsObj, _ := b.AddObject(csom.NewObjectProperty("Properties"), nil)
 	for key, val := range props {
 		b.AddAction(csom.NewActionMethod("SetFieldValue", []string{
-			`<Parameter Type="String">` + key + `</Parameter>`,
-			`<Parameter Type="String">` + val + `</Parameter>`,
+			`<Parameter Type="String">` + csomStr(key) + `</Parameter>`,
+			`<Parameter Type="String">` + csomStr(val) + `</Parameter>`,
 		}), propsObj)
 	}
 
@@ -189,8 +189,6 @@ func (properties *Properties) setFolderProps(props map[string]string) error {
 
 	client := NewHTTPClient(properties.client)
 	_, err = client.ProcessQuery(properties.client.AuthCnfg.GetSiteURL(), bytes.NewBuffer([]byte(csomPkg)), properties.config)
-
-	printNoScriptWarning(properties.endpoint, err)
 	return err
 }
 
@@ -205,12 +203,12 @@ func (properties *Properties) setFileProps(props map[string]string) error {
 
 	b := csom.NewBuilder()
 	b.AddObject(csom.NewObjectProperty("Web"), nil)
-	b.AddObject(csom.NewObjectMethod("GetFileById", []string{`<Parameter Type="String">` + fileR.Data().UniqueID + `</Parameter>`}), nil)
+	b.AddObject(csom.NewObjectMethod("GetFileById", []string{`<Parameter Type="String">` + csomStr(fileR.Data().UniqueID) + `</Parameter>`}), nil)
 	propsObj, _ := b.AddObject(csom.NewObjectProperty("Properties"), nil)
 	for key, val := range props {
 		b.AddAction(csom.NewActionMethod("SetFieldValue", []string{
-			`<Parameter Type="String">` + key + `</Parameter>`,
-			`<Parameter Type="String">` + val + `</Parameter>`,
+			`<Parameter Type="String">` + csomStr(key) + `</Parameter>`,
+			`<Parameter Type="String">` + csomStr(val) + `</Parameter>`,
 		}), propsObj)
 	}
 
@@ -221,25 +219,7 @@ func (properties *Properties) setFileProps(props map[string]string) error {
 
 	client := NewHTTPClient(properties.client)
 	_, err = client.ProcessQuery(properties.client.AuthCnfg.GetSiteURL(), bytes.NewBuffer([]byte(csomPkg)), properties.config)
-
-	printNoScriptWarning(properties.endpoint, err)
 	return err
-}
-
-func printNoScriptWarning(endpoint string, err error) {
-	if err != nil && strings.Contains(err.Error(), "System.UnauthorizedAccessException") {
-		siteURL := getPriorEndpoint(endpoint, "/_api")
-		if strings.Contains(strings.ToLower(siteURL), ".sharepoint.com") {
-			noScriptSiteDisable := fmt.Sprintf("spo site classic set --url %s --noScriptSite false", siteURL)
-			fmt.Printf(
-				"%s. You probably have \"noScriptSite\" enabled on your site. "+
-					"You can enable it using PnP Office 365 CLI by running \"%s\". "+
-					"See more: https://pnp.github.io/office365-cli",
-				err,
-				noScriptSiteDisable,
-			)
-		}
-	}
 }
 
 /* Response helpers */
@@ -251,9 +231,9 @@ func (propsResp *PropsResp) Data() map[string]string {
 	_ = json.Unmarshal(data, &resAll)
 	res := map[string]string{}
 	for key, val := range resAll {
-		if reflect.TypeOf(val).String() == "string" {
+		if str, ok := val.(string); ok {
 			key = strings.ReplaceAll(key, "_x005f_", "_")
-			res[key] = val.(string)
+			res[key] = str
 		}
 	}
 	return res

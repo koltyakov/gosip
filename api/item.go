@@ -77,17 +77,14 @@ func (item *Item) Recycle() error {
 
 // Update updates item's metadata. `body` parameter is byte array representation of JSON string payload relevant to item metadata object.
 func (item *Item) Update(body []byte) (ItemResp, error) {
-	body = patchMetadataTypeCB(body, func() string {
-		endpoint := getPriorEndpoint(item.endpoint, "/Items")
-		cacheKey := strings.ToLower(endpoint + "@entitytype")
-		if oDataType, found := storage.Get(cacheKey); found {
-			return oDataType.(string)
-		}
-		list := NewList(item.client, endpoint, nil)
-		oDataType, _ := list.GetEntityType()
-		storage.Set(cacheKey, oDataType, 0)
-		return oDataType
-	})
+	listEndpoint := getPriorEndpoint(item.endpoint, "/Items")
+	if listEndpoint == item.endpoint {
+		listEndpoint = strings.TrimRight(endpointPath(item.endpoint), "/") + "/ParentList"
+	}
+	body, err := patchItemMetadataType(item.client, listEndpoint, item.config, body)
+	if err != nil {
+		return nil, err
+	}
 	client := NewHTTPClient(item.client)
 	return client.Update(item.endpoint, bytes.NewBuffer(body), item.config)
 }

@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/patrickmn/go-cache"
 
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/templates"
 )
 
@@ -30,38 +32,37 @@ var (
 
 // GetAuth gets authentication
 func GetAuth(c *AuthCnfg) (string, int64, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
+	return getAuth(context.Background(), c, c.client.Get(nil))
+}
 
-	parsedURL, err := url.Parse(c.SiteURL)
+func getAuth(ctx context.Context, c *AuthCnfg, client *http.Client) (string, int64, error) {
+	host, err := authutil.SiteHost(c.SiteURL)
 	if err != nil {
 		return "", 0, err
 	}
 
-	cacheKey := parsedURL.Host + "@" + c.GetStrategy() + "@" + c.Username + "@" + c.Password
+	cacheKey := host + "@" + c.GetStrategy() + "@" + c.Username + "@" + c.Password
 	if authToken, exp, found := storage.GetWithExpiration(cacheKey); found {
 		return authToken.(string), exp.Unix(), nil
 	}
 
-	authCookie, notAfter, err := getSecurityToken(c)
+	authCookie, notAfter, err := getSecurityToken(ctx, c, client)
 	if err != nil {
 		return "", 0, err
 	}
 
-	notAfterTime, _ := time.Parse(time.RFC3339, notAfter)
-	expiry := time.Until(notAfterTime) - 60*time.Second
-	exp := time.Now().Add(expiry).Unix()
+	ttl := authutil.CacheTTL(notAfter)
+	if ttl > 0 {
+		storage.Set(cacheKey, authCookie, ttl)
+	}
 
-	storage.Set(cacheKey, authCookie, expiry)
-
-	return authCookie, exp, nil
+	return authCookie, time.Now().Add(ttl).Unix(), nil
 }
 
-func getSecurityToken(c *AuthCnfg) (string, string, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
+func getSecurityToken(ctx context.Context, c *AuthCnfg, client *http.Client) (string, time.Time, error) {
+	// Auth flow requests don't follow redirects, a copy of the client is used
+	// so the client of API requests is not affected
+	client = authutil.NoRedirect(client)
 
 	loginEndpoint := loginEndpoints[resolveSPOEnv(c.SiteURL)]
 	endpoint := fmt.Sprintf("https://%s/GetUserRealm.srf", loginEndpoint)
@@ -69,26 +70,20 @@ func getSecurityToken(c *AuthCnfg) (string, string, error) {
 	params := url.Values{}
 	params.Set("login", c.Username)
 
-	// client := &http.Client{
-	// 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	// 		return http.ErrUseLastResponse
-	// 	},
-	// }
-	c.client.CheckRedirect = doNotCheckRedirect
-
-	resp, err := c.client.Post(endpoint, "application/x-www-form-urlencoded", strings.NewReader(params.Encode()))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(params.Encode()))
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
-	defer func() {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-	}()
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	data, err := io.ReadAll(resp.Body)
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
+	}
+	data, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return "", time.Time{}, err
 	}
 
 	type userReadlmResponse struct {
@@ -103,73 +98,55 @@ func getSecurityToken(c *AuthCnfg) (string, string, error) {
 	}
 
 	userRealm := &userReadlmResponse{}
-	if err := json.Unmarshal(data, &userRealm); err != nil {
-		return "", "", err
+	if err := json.Unmarshal(data, userRealm); err != nil {
+		return "", time.Time{}, err
 	}
 
-	// fmt.Printf("Results: %v\n", userRealm.NameSpaceType)
-
 	if userRealm.NameSpaceType == "" {
-		return "", "", errors.New("unable to define namespace type for Online authentiation")
+		return "", time.Time{}, errors.New("unable to define namespace type for Online authentiation")
 	}
 
 	if userRealm.NameSpaceType == "Managed" {
-		return getSecurityTokenWithOnline(c)
+		return getSecurityTokenWithOnline(ctx, c, client)
 	}
 
 	if userRealm.NameSpaceType == "Federated" {
-		return getSecurityTokenWithAdfs(userRealm.AuthURL, c)
+		return getSecurityTokenWithAdfs(ctx, userRealm.AuthURL, c, client)
 	}
 
-	return "", "", fmt.Errorf("unable to resolve namespace authentiation type. Type received: %s", userRealm.NameSpaceType)
+	return "", time.Time{}, fmt.Errorf("unable to resolve namespace authentiation type. Type received: %s", userRealm.NameSpaceType)
 }
 
-func getSecurityTokenWithOnline(c *AuthCnfg) (string, string, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
-
+func getSecurityTokenWithOnline(ctx context.Context, c *AuthCnfg, client *http.Client) (string, time.Time, error) {
 	parsedURL, err := url.Parse(c.SiteURL)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	formsEndpoint := fmt.Sprintf("%s://%s/_forms/default.aspx?wa=wsignin1.0", parsedURL.Scheme, parsedURL.Host)
 	samlBody, err := templates.OnlineSamlWsfedTemplate(formsEndpoint, c.Username, c.Password)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	loginEndpoint := loginEndpoints[resolveSPOEnv(c.SiteURL)]
 	stsEndpoint := fmt.Sprintf("https://%s/extSTS.srf", loginEndpoint)
 
-	req, err := http.NewRequest("POST", stsEndpoint, bytes.NewBuffer([]byte(samlBody)))
+	req, err := http.NewRequestWithContext(ctx, "POST", stsEndpoint, bytes.NewBuffer([]byte(samlBody)))
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	req.Header.Set("Content-Type", "application/soap+xml;charset=utf-8")
 
-	// client := &http.Client{
-	// 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	// 		return http.ErrUseLastResponse
-	// 	},
-	// }
-	c.client.CheckRedirect = doNotCheckRedirect
-
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
-	defer func() {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-	}()
-
 	xmlResponse, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	type samlAssertion struct {
@@ -184,48 +161,34 @@ func getSecurityTokenWithOnline(c *AuthCnfg) (string, string, error) {
 	}
 	result := &samlAssertion{}
 	if err := xml.Unmarshal(xmlResponse, &result); err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
-	// fmt.Printf("BinaryToken, %s\n", result.Response.BinaryToken)
+	if result.Fault != "" {
+		return "", time.Time{}, errors.New(result.Fault)
+	}
+	if result.Response.BinaryToken == "" {
+		return "", time.Time{}, fmt.Errorf("can't extract binary token, STS response status: %d", resp.StatusCode)
+	}
 
-	resp, err = c.client.Post(formsEndpoint, "application/x-www-form-urlencoded", strings.NewReader(result.Response.BinaryToken))
+	resp, err = postForm(ctx, client, formsEndpoint, result.Response.BinaryToken)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
-	defer func() {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-	}()
-
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		return "", "", err
+	_, err = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return "", time.Time{}, err
 	}
 
-	// cookie := resp.Header.Get("Set-Cookie") // TODO: parse FedAuth and rtFa cookies only (?)
-	// fmt.Printf("Cookie: %s\n", cookie)
-	// fmt.Printf("Resp2, %v\n", resp.StatusCode)
-
-	var authCookie string
-	for _, coo := range resp.Cookies() {
-		if coo.Name == "rtFa" || coo.Name == "FedAuth" {
-			authCookie += coo.String() + "; "
-		}
-	}
-
-	return authCookie, result.Response.Lifetime.Expires, nil
+	return authCookies(resp, authutil.ParseExpiry(result.Response.Lifetime.Expires))
 }
 
 // TODO: test the method, it possibly contains issues and extra complexity
-func getSecurityTokenWithAdfs(adfsURL string, c *AuthCnfg) (string, string, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
-
+func getSecurityTokenWithAdfs(ctx context.Context, adfsURL string, c *AuthCnfg, client *http.Client) (string, time.Time, error) {
 	parsedAdfsURL, err := url.Parse(adfsURL)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	// proxyURL, _ := url.Parse("http://127.0.0.1:8888")
@@ -234,31 +197,24 @@ func getSecurityTokenWithAdfs(adfsURL string, c *AuthCnfg) (string, string, erro
 	usernameMixedURL := fmt.Sprintf("%s://%s/adfs/services/trust/13/usernamemixed", parsedAdfsURL.Scheme, parsedAdfsURL.Host)
 	samlBody, err := templates.AdfsSamlWsfedTemplate(usernameMixedURL, c.Username, c.Password, "urn:federation:MicrosoftOnline")
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
-	req, err := http.NewRequest("POST", usernameMixedURL, bytes.NewBuffer([]byte(samlBody)))
+	req, err := http.NewRequestWithContext(ctx, "POST", usernameMixedURL, bytes.NewBuffer([]byte(samlBody)))
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	req.Header.Set("Content-Type", "application/soap+xml;charset=utf-8")
 
-	// client := &http.Client{}
-	c.client.CheckRedirect = doNotCheckRedirect
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
-	defer func() {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-	}()
-
 	res, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	// fmt.Printf("ADFS: %s\n", string(res))
@@ -278,51 +234,46 @@ func getSecurityTokenWithAdfs(adfsURL string, c *AuthCnfg) (string, string, erro
 
 	result := &samlAssertion{}
 	if err := xml.Unmarshal(res, &result); err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	// fmt.Printf("Token: %s", result.Response.Token.Inner)
 
 	if result.Response.Fault != "" {
-		return "", "", errors.New(result.Response.Fault)
+		return "", time.Time{}, errors.New(result.Response.Fault)
 	}
 
 	// parsedURL, err := url.Parse(adfsURL)
 	parsedURL, err := url.Parse(c.SiteURL)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	rootSite := fmt.Sprintf("%s://%s", parsedURL.Scheme, parsedURL.Host)
 	tokenRequest, err := templates.OnlineSamlWsfedAdfsTemplate(rootSite, string(result.Response.Token.Inner))
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	// fmt.Printf("tokenRequest: %s\n", tokenRequest)
 
 	stsEndpoint := "https://login.microsoftonline.com/extSTS.srf" // TODO: mapping
 
-	req, err = http.NewRequest("POST", stsEndpoint, bytes.NewBuffer([]byte(tokenRequest)))
+	req, err = http.NewRequestWithContext(ctx, "POST", stsEndpoint, bytes.NewBuffer([]byte(tokenRequest)))
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	req.Header.Set("Content-Type", "application/soap+xml;charset=utf-8")
 
-	resp, err = c.client.Do(req)
+	resp, err = client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
-	defer func() {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-	}()
-
 	xmlResponse, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
 	// fmt.Printf("token: %s\n", xmlResponse)
@@ -340,46 +291,52 @@ func getSecurityTokenWithAdfs(adfsURL string, c *AuthCnfg) (string, string, erro
 
 	tokenResult := &tokenAssertion{}
 	if err := xml.Unmarshal(xmlResponse, &tokenResult); err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
 
+	if tokenResult.Fault != "" {
+		return "", time.Time{}, errors.New(tokenResult.Fault)
+	}
 	if tokenResult.Response.BinaryToken == "" {
-		return "", "", errors.New("can't extract binary token")
+		return "", time.Time{}, errors.New("can't extract binary token")
 	}
-
-	// client = &http.Client{
-	// 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	// 		return http.ErrUseLastResponse
-	// 	},
-	// }
-	c.client.CheckRedirect = doNotCheckRedirect
 
 	formsEndpoint := fmt.Sprintf("%s://%s/_forms/default.aspx?wa=wsignin1.0", parsedURL.Scheme, parsedURL.Host)
-	resp, err = c.client.Post(formsEndpoint, "application/x-www-form-urlencoded", strings.NewReader(tokenResult.Response.BinaryToken))
+	resp, err = postForm(ctx, client, formsEndpoint, tokenResult.Response.BinaryToken)
 	if err != nil {
-		return "", "", err
+		return "", time.Time{}, err
 	}
-	defer func() {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-	}()
-
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		return "", "", err
+	_, err = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return "", time.Time{}, err
 	}
 
-	var authCookie string
-	for _, coo := range resp.Cookies() {
-		if coo.Name == "rtFa" || coo.Name == "FedAuth" {
-			authCookie += coo.String() + "; "
-		}
-	}
-
-	return authCookie, tokenResult.Response.Lifetime.Expires, nil
+	return authCookies(resp, authutil.ParseExpiry(tokenResult.Response.Lifetime.Expires))
 }
 
-// doNotCheckRedirect *http.Client CheckRedirect callback to ignore redirects
-func doNotCheckRedirect(_ *http.Request, _ []*http.Request) error {
-	return http.ErrUseLastResponse
+// postForm posts a binary token to SharePoint sign in endpoint
+func postForm(ctx context.Context, client *http.Client, endpoint string, body string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return client.Do(req)
+}
+
+// authCookies builds Cookie header value from FedAuth and rtFa cookies of SharePoint sign in response.
+// Only name=value pairs are used, Set-Cookie attributes are not valid in a Cookie header.
+func authCookies(resp *http.Response, expires time.Time) (string, time.Time, error) {
+	var authCookie string
+	for _, coo := range resp.Cookies() {
+		if (coo.Name == "rtFa" || coo.Name == "FedAuth") && authutil.LiveCookie(coo) {
+			authCookie += authutil.CookiePair(coo) + "; "
+			expires = authutil.FirstExpiry(expires, authutil.CookieExpiry(coo))
+		}
+	}
+	if authCookie == "" {
+		return "", time.Time{}, fmt.Errorf("no authentication cookies received from SharePoint sign in, status: %d", resp.StatusCode)
+	}
+	return authCookie, expires, nil
 }

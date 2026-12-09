@@ -1,10 +1,5 @@
 package templates
 
-import (
-	"bytes"
-	"text/template"
-)
-
 // AdfsSamlWsfedTemplate : AdfsSamlWsfedTemplate template
 func AdfsSamlWsfedTemplate(to, username, password, relyingParty string) (string, error) {
 	type adfsSamlWsfed struct {
@@ -14,7 +9,7 @@ func AdfsSamlWsfedTemplate(to, username, password, relyingParty string) (string,
 		RelyingParty string
 	}
 
-	t, err := template.New("adfsSamlWsfed").Parse(`
+	const src = `
 		<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:u="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
 			<s:Header>
 				<a:Action s:mustUnderstand="1">http://docs.oasis-open.org/ws-sx/ws-trust/200512/RST/Issue</a:Action>
@@ -41,26 +36,16 @@ func AdfsSamlWsfedTemplate(to, username, password, relyingParty string) (string,
 				</trust:RequestSecurityToken>
 			</s:Body>
 		</s:Envelope>
-	`)
-	if err != nil {
-		return "", err
-	}
+	`
 
 	data := adfsSamlWsfed{
-		To:           to,
+		To:           escapeParamString(to),
 		Username:     escapeParamString(username),
 		Password:     escapeParamString(password), // + "1",
-		RelyingParty: relyingParty,
+		RelyingParty: escapeParamString(relyingParty),
 	}
 
-	var tpl bytes.Buffer
-	if err := t.Execute(&tpl, data); err != nil {
-		return "", err
-	}
-
-	result := compactTemplate(tpl.String())
-
-	return result, nil
+	return render("adfsSamlWsfed", src, data)
 }
 
 // AdfsSamlTokenTemplate : AdfsSamlTokenTemplate template
@@ -72,7 +57,7 @@ func AdfsSamlTokenTemplate(token []byte, notBefore, notAfter, relyingParty strin
 		RelyingParty string
 	}
 
-	t, err := template.New("adfsSamlToken").Parse(`
+	const src = `
 		<t:RequestSecurityTokenResponse xmlns:t="http://schemas.xmlsoap.org/ws/2005/02/trust">
 			<t:Lifetime>
 				<wsu:Created xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">{{.NotBefore}}</wsu:Created>
@@ -88,24 +73,14 @@ func AdfsSamlTokenTemplate(token []byte, notBefore, notAfter, relyingParty strin
 			<t:RequestType>http://schemas.xmlsoap.org/ws/2005/02/trust/Issue</t:RequestType>
 			<t:KeyType>http://schemas.xmlsoap.org/ws/2005/05/identity/NoProofKey</t:KeyType>
 		</t:RequestSecurityTokenResponse>
-	`)
-	if err != nil {
-		return "", err
-	}
+	`
 
 	data := adfsSamlToken{
-		Token:        string(token),
-		NotBefore:    notBefore,
-		NotOnOrAfter: notAfter,
-		RelyingParty: relyingParty,
+		Token:        string(token), // raw assertion XML
+		NotBefore:    escapeParamString(notBefore),
+		NotOnOrAfter: escapeParamString(notAfter),
+		RelyingParty: escapeParamString(relyingParty),
 	}
 
-	var tpl bytes.Buffer
-	if err := t.Execute(&tpl, data); err != nil {
-		return "", err
-	}
-
-	result := compactTemplate(tpl.String())
-
-	return result, nil
+	return render("adfsSamlToken", src, data)
 }

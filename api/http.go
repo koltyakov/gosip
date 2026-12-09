@@ -123,8 +123,13 @@ func (client *HTTPClient) Delete(endpoint string, conf *RequestConfig) ([]byte, 
 	}
 
 	req = applyDefaults(req, conf, true)
-	req.Header.Add("X-HTTP-Method", "DELETE")
-	req.Header.Add("If-Match", "*")
+	// Caller provided values (e.g. an ETag for optimistic concurrency) take precedence
+	if req.Header.Get("X-HTTP-Method") == "" {
+		req.Header.Set("X-HTTP-Method", "DELETE")
+	}
+	if req.Header.Get("If-Match") == "" {
+		req.Header.Set("If-Match", "*")
+	}
 
 	resp, err := client.sp.Execute(req)
 	if err != nil {
@@ -144,8 +149,13 @@ func (client *HTTPClient) Update(endpoint string, body io.Reader, conf *RequestC
 	}
 
 	req = applyDefaults(req, conf, true)
-	req.Header.Add("X-HTTP-Method", "MERGE")
-	req.Header.Add("If-Match", "*")
+	// Caller provided values (e.g. an ETag for optimistic concurrency) take precedence
+	if req.Header.Get("X-HTTP-Method") == "" {
+		req.Header.Set("X-HTTP-Method", "MERGE")
+	}
+	if req.Header.Get("If-Match") == "" {
+		req.Header.Set("If-Match", "*")
+	}
 
 	resp, err := client.sp.Execute(req)
 	if err != nil {
@@ -173,17 +183,24 @@ func (client *HTTPClient) ProcessQuery(endpoint string, body io.Reader, conf *Re
 		req = req.WithContext(conf.Context)
 	}
 
+	// Apply custom headers (e.g. X-Gosip-NoRetry), CSOM protocol headers are not overridable
+	// and REST specific write headers (which can be in an entity's config) are not applied
+	if conf != nil && conf.Headers != nil {
+		for key, value := range conf.Headers {
+			switch http.CanonicalHeaderKey(key) {
+			case "Accept", "Content-Type", "X-Http-Method", "If-Match", "If-None-Match":
+				continue
+			}
+			req.Header.Set(key, value)
+		}
+	}
+
 	// CSOM headers
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Content-Type", `text/xml;charset="UTF-8"`)
-	req.Header.Add("X-Requested-With", "XMLHttpRequest")
-
-	// // Apply custom headers
-	// if conf != nil && conf.Headers != nil {
-	// 	for key, value := range conf.Headers {
-	// 		req.Header.Set(key, value)
-	// 	}
-	// }
+	if req.Header.Get("X-Requested-With") == "" {
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	}
 
 	resp, err := client.sp.Execute(req)
 	if err != nil {
@@ -199,12 +216,12 @@ func (client *HTTPClient) ProcessQuery(endpoint string, body io.Reader, conf *Re
 	// https://stackoverflow.com/questions/31398044/got-error-invalid-character-ï-looking-for-beginning-of-value-from-json-unmar
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // removing BOM
 
-	var arrRes []any
+	var arrRes []json.RawMessage
 	if err := json.Unmarshal(data, &arrRes); err != nil {
 		return data, err
 	}
 
-	res := &struct {
+	var res *struct {
 		SchemaVersion  string `json:"SchemaVersion"`
 		LibraryVersion string `json:"LibraryVersion"`
 		ErrorInfo      *struct {
@@ -214,15 +231,17 @@ func (client *HTTPClient) ProcessQuery(endpoint string, body io.Reader, conf *Re
 			ErrorTypeName string `json:"ErrorTypeName"`
 		} `json:"ErrorInfo"`
 		TraceCorrelationID string `json:"TraceCorrelationId"`
-	}{}
-
-	arrEl1, err := json.Marshal(arrRes[0])
-	if err != nil {
-		return data, err
 	}
 
-	if err := json.Unmarshal(arrEl1, &res); err != nil {
+	if len(arrRes) == 0 {
+		return data, fmt.Errorf("unexpected empty CSOM response")
+	}
+
+	if err := json.Unmarshal(arrRes[0], &res); err != nil {
 		return data, err
+	}
+	if res == nil {
+		return data, fmt.Errorf("unexpected null CSOM response header")
 	}
 
 	if res.ErrorInfo != nil {

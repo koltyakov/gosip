@@ -82,7 +82,7 @@ func (subscriptions *Subscriptions) Get() ([]*SubscriptionInfo, error) {
 func (subscriptions *Subscriptions) GetByID(subscriptionID string) *Subscription {
 	return NewSubscription(
 		subscriptions.client,
-		fmt.Sprintf("%s('%s')", subscriptions.endpoint, subscriptionID),
+		fmt.Sprintf("%s('%s')", subscriptions.endpoint, odataPathStr(subscriptionID)),
 		subscriptions.config,
 	)
 }

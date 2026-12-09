@@ -80,7 +80,7 @@ func (group *Group) Users() *Users {
 
 // AddUser adds a user by login name to this group
 func (group *Group) AddUser(loginName string) error {
-	endpoint := fmt.Sprintf("%s/Users", group.ToURL())
+	endpoint := fmt.Sprintf("%s/Users", group.endpoint)
 	client := NewHTTPClient(group.client)
 	metadata := make(map[string]any)
 	metadata["__metadata"] = map[string]string{
@@ -94,8 +94,8 @@ func (group *Group) AddUser(loginName string) error {
 
 // AddUserByID adds a user by ID to this group
 func (group *Group) AddUserByID(userID int) error {
-	sp := NewSP(group.client)
-	user, err := sp.Web().SiteUsers().Select("LoginName").GetByID(userID).Get()
+	web := NewWeb(group.client, getWebEndpoint(group.client, group.endpoint), group.config)
+	user, err := web.SiteUsers().Select("LoginName").GetByID(userID).Get()
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (group *Group) AddUserByID(userID int) error {
 
 // SetUserAsOwner sets a user as owner (available only in SPO)
 func (group *Group) SetUserAsOwner(userID int) error {
-	endpoint := fmt.Sprintf("%s/SetUserAsOwner(%d)", group.ToURL(), userID)
+	endpoint := fmt.Sprintf("%s/SetUserAsOwner(%d)", group.endpoint, userID)
 	client := NewHTTPClient(group.client)
 	_, err := client.Post(endpoint, nil, group.config)
 	return err
@@ -118,7 +118,8 @@ func (group *Group) SetOwner(ownerID int) error {
 		group.config,
 	)
 
-	cg, err := group.Select("Id").Get()
+	// A scoped copy, the caller's modifiers must not be modified
+	cg, err := NewGroup(group.client, group.endpoint, group.config).Select("Id").Get()
 	if err != nil {
 		return err
 	}
@@ -132,7 +133,7 @@ func (group *Group) SetOwner(ownerID int) error {
 	pType := "group"
 	pData, err := site.RootWeb().UserInfoList().Items().Expand("ContentType").Filter(fmt.Sprintf("Id eq %d", ownerID)).Get()
 	if err != nil {
-		return nil
+		return err
 	}
 	if len(pData.Data()) > 0 {
 		if err := json.Unmarshal(pData.Data()[0].Normalized(), &principal); err != nil {
@@ -179,8 +180,8 @@ func (group *Group) SetOwner(ownerID int) error {
 func (group *Group) RemoveUser(loginName string) error {
 	endpoint := fmt.Sprintf(
 		"%s/Users/RemoveByLoginName(@v)?@v='%s'",
-		group.ToURL(),
-		url.QueryEscape(loginName),
+		group.endpoint,
+		url.QueryEscape(odataQuote(loginName)),
 	)
 	client := NewHTTPClient(group.client)
 	_, err := client.Post(endpoint, nil, group.config)
@@ -189,7 +190,7 @@ func (group *Group) RemoveUser(loginName string) error {
 
 // RemoveUserByID removes a user from group
 func (group *Group) RemoveUserByID(userID int) error {
-	endpoint := fmt.Sprintf("%s/Users/RemoveById(%d)", group.ToURL(), userID)
+	endpoint := fmt.Sprintf("%s/Users/RemoveById(%d)", group.endpoint, userID)
 	client := NewHTTPClient(group.client)
 	_, err := client.Post(endpoint, nil, group.config)
 	return err

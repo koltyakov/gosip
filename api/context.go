@@ -37,7 +37,9 @@ func NewContext(client *gosip.SPClient, endpoint string, config *RequestConfig) 
 // Get gets context info data object
 func (context *Context) Get() (*ContextInfo, error) {
 	endpoint := fmt.Sprintf("%s/_api/ContextInfo", getPriorEndpoint(context.endpoint, "/_api"))
-	resp, err := NewHTTPClient(context.client).Post(endpoint, nil, context.config)
+	// Verbose mode is forced (on a copy of the config) as the response shape differs between OData modes
+	conf := patchConfigHeaders(context.config, map[string]string{"Accept": HeadersPresets.Verbose.Headers["Accept"]})
+	resp, err := NewHTTPClient(context.client).Post(endpoint, nil, conf)
 	if err != nil {
 		return nil, err
 	}
@@ -48,14 +50,28 @@ func (context *Context) Get() (*ContextInfo, error) {
 	if err := json.Unmarshal(data, &ci0); err != nil {
 		return nil, err
 	}
-	ci0.GetContextWebInformation = normalizeMultiLookupsMap(ci0.GetContextWebInformation)
-	data1, err := json.Marshal(ci0.GetContextWebInformation)
-	if err != nil {
-		return nil, err
+	if ci0.GetContextWebInformation != nil {
+		ci0.GetContextWebInformation = normalizeMultiLookupsMap(ci0.GetContextWebInformation)
+		if data, err = json.Marshal(ci0.GetContextWebInformation); err != nil {
+			return nil, err
+		}
 	}
+	// Minimalmetadata/nometadata responses are not wrapped with GetContextWebInformation
+	data = normalizeMultiLookups(data)
 	contextInfo := &ContextInfo{}
-	if err := json.Unmarshal(data1, &contextInfo); err != nil {
+	if err := json.Unmarshal(data, &contextInfo); err != nil {
 		return nil, err
 	}
-	return contextInfo, err
+	if contextInfo.FormDigestValue == "" {
+		return nil, fmt.Errorf("unable to parse context info response: %s", truncateBytes(resp, 256))
+	}
+	return contextInfo, nil
+}
+
+// truncateBytes returns a string representation of a byte array truncated to the max length
+func truncateBytes(data []byte, maxLen int) string {
+	if len(data) > maxLen {
+		return string(data[:maxLen]) + "..."
+	}
+	return string(data)
 }

@@ -8,8 +8,7 @@ import (
 )
 
 func TestEdges(t *testing.T) {
-	siteURL := "http://localhost:8989/sub" // sub URI to avoid digest caching when running tests in parallel
-	closer, err := startFakeServer(":8989", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	closer, err := startFakeServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// faking digest response
 		if r.RequestURI == "/sub/_api/ContextInfo" {
 			_, _ = fmt.Fprintf(w, `{"d":{"GetContextWebInformation":{"FormDigestValue":"","FormDigestTimeoutSeconds":120,"LibraryVersion":"FAKE"}}}`)
@@ -25,6 +24,7 @@ func TestEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	siteURL := closer.URL + "/sub" // sub URI to avoid digest caching when running tests in parallel
 	defer func() { _ = closer.Close() }()
 
 	t.Run("EmptyURLShouldFail", func(t *testing.T) {

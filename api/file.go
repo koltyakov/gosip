@@ -133,8 +133,9 @@ func (file *File) ListItemAllFields() (ListItemAllFieldsResp, error) {
 
 // GetItem gets this folder Item API object metadata
 func (file *File) GetItem() (*Item, error) {
-	scoped := NewFile(file.client, file.endpoint, file.config)
-	data, err := scoped.Conf(HeadersPresets.Verbose).Select("Id").ListItemAllFields()
+	// A scoped copy with verbose mode forced, the caller's context and custom headers are kept
+	scoped := NewFile(file.client, file.endpoint, readConfig(file.config))
+	data, err := scoped.Select("Id").ListItemAllFields()
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +149,9 @@ func (file *File) GetItem() (*Item, error) {
 	err = json.Unmarshal(data, &res)
 	if err != nil {
 		return nil, err
+	}
+	if res.Metadata.URI == "" {
+		return nil, fmt.Errorf("can't get item URI from the response")
 	}
 
 	item := NewItem(
@@ -163,7 +167,7 @@ func (file *File) CheckIn(comment string, checkInType int) ([]byte, error) {
 	endpoint := fmt.Sprintf(
 		"%s/CheckIn(comment='%s',checkintype=%d)",
 		file.endpoint,
-		comment,
+		odataPathStr(comment),
 		checkInType,
 	)
 	client := NewHTTPClient(file.client)
@@ -189,7 +193,7 @@ func (file *File) Publish(comment string) ([]byte, error) {
 	endpoint := fmt.Sprintf(
 		"%s/Publish(comment='%s')",
 		file.endpoint,
-		comment,
+		odataPathStr(comment),
 	)
 	client := NewHTTPClient(file.client)
 	return client.Post(endpoint, nil, file.config)
@@ -198,9 +202,9 @@ func (file *File) Publish(comment string) ([]byte, error) {
 // UnPublish un-publishes a file
 func (file *File) UnPublish(comment string) ([]byte, error) {
 	endpoint := fmt.Sprintf(
-		"%s/Publish(comment='%s')",
+		"%s/UnPublish(comment='%s')",
 		file.endpoint,
-		comment,
+		odataPathStr(comment),
 	)
 	client := NewHTTPClient(file.client)
 	return client.Post(endpoint, nil, file.config)
@@ -253,14 +257,14 @@ func (file *File) MoveTo(newURL string, overwrite bool) ([]byte, error) {
 	if overwrite {
 		flag = 1
 	}
-	endpoint := fmt.Sprintf("%s/MoveTo(newurl='%s',flags=%d)", file.endpoint, newURL, flag)
+	endpoint := fmt.Sprintf("%s/MoveTo(newurl='%s',flags=%d)", file.endpoint, odataPathStr(newURL), flag)
 	client := NewHTTPClient(file.client)
 	return client.Post(endpoint, nil, file.config)
 }
 
 // CopyTo file to new location within the same site
 func (file *File) CopyTo(newURL string, overwrite bool) ([]byte, error) {
-	endpoint := fmt.Sprintf("%s/CopyTo(strnewurl='%s',boverwrite=%t)", file.endpoint, newURL, overwrite)
+	endpoint := fmt.Sprintf("%s/CopyTo(strnewurl='%s',boverwrite=%t)", file.endpoint, odataPathStr(newURL), overwrite)
 	client := NewHTTPClient(file.client)
 	return client.Post(endpoint, nil, file.config)
 }

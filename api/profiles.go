@@ -97,7 +97,7 @@ func (profiles *Profiles) GetPropertiesFor(loginName string) (ProfilePropsResp, 
 	client := NewHTTPClient(profiles.client)
 	apiURL, _ := url.Parse(
 		profiles.endpoint +
-			"/GetPropertiesFor('" + url.QueryEscape(loginName) + "')",
+			"/GetPropertiesFor('" + odataPathStrEscaped(loginName) + "')",
 	)
 	query := apiURL.Query()
 	for k, v := range profiles.modifiers.Get() {
@@ -112,8 +112,8 @@ func (profiles *Profiles) GetUserProfilePropertyFor(loginName string, property s
 	client := NewHTTPClient(profiles.client)
 	endpoint := profiles.endpoint +
 		"/GetUserProfilePropertyFor(" +
-		"accountname='" + url.QueryEscape(loginName) + "'," +
-		"propertyname='" + url.QueryEscape(property) + "')"
+		"accountname='" + odataPathStrEscaped(loginName) + "'," +
+		"propertyname='" + odataPathStrEscaped(property) + "')"
 	data, err := client.Get(endpoint, profiles.config)
 	if err != nil {
 		return "", err
@@ -192,7 +192,7 @@ func (profiles *Profiles) SetMultiValuedProfileProperty(loginName string, proper
 // HideSuggestion removes the specified user from the user's list of suggested people to follow
 func (profiles *Profiles) HideSuggestion(loginName string) ([]byte, error) {
 	client := NewHTTPClient(profiles.client)
-	endpoint := profiles.endpoint + "/HideSuggestion('" + url.QueryEscape(loginName) + "')"
+	endpoint := profiles.endpoint + "/HideSuggestion('" + odataPathStrEscaped(loginName) + "')"
 	return client.Post(endpoint, nil, profiles.config)
 }
 

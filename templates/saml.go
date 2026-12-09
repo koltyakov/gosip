@@ -1,10 +1,5 @@
 package templates
 
-import (
-	"bytes"
-	"text/template"
-)
-
 // OnlineSamlWsfedTemplate : OnlineSamlWsfedTemplate template
 func OnlineSamlWsfedTemplate(endpoint, username, password string) (string, error) {
 	type onlineSamlWsfed struct {
@@ -13,7 +8,7 @@ func OnlineSamlWsfedTemplate(endpoint, username, password string) (string, error
 		Password string
 	}
 
-	t, err := template.New("onlineSamlWsfed").Parse(`
+	const src = `
 		<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:u="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
 			<s:Header>
 				<a:Action s:mustUnderstand="1">http://schemas.xmlsoap.org/ws/2005/02/trust/RST/Issue</a:Action>
@@ -41,25 +36,15 @@ func OnlineSamlWsfedTemplate(endpoint, username, password string) (string, error
 				</t:RequestSecurityToken>
 			</s:Body>
 		</s:Envelope>
-	`)
-	if err != nil {
-		return "", err
-	}
+	`
 
 	data := onlineSamlWsfed{
-		Endpoint: endpoint,
+		Endpoint: escapeParamString(endpoint),
 		Username: escapeParamString(username),
 		Password: escapeParamString(password),
 	}
 
-	var tpl bytes.Buffer
-	if err := t.Execute(&tpl, data); err != nil {
-		return "", err
-	}
-
-	result := compactTemplate(tpl.String())
-
-	return result, nil
+	return render("onlineSamlWsfed", src, data)
 }
 
 // OnlineSamlWsfedAdfsTemplate : OnlineSamlWsfedAdfsTemplate template
@@ -69,7 +54,7 @@ func OnlineSamlWsfedAdfsTemplate(endpoint, token string) (string, error) {
 		Token    string
 	}
 
-	t, err := template.New("onlineSamlWsfedAdfs").Parse(`
+	const src = `
 		<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:u="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
 			<s:Header>
 				<a:Action s:mustUnderstand="1">http://schemas.xmlsoap.org/ws/2005/02/trust/RST/Issue</a:Action>
@@ -92,22 +77,12 @@ func OnlineSamlWsfedAdfsTemplate(endpoint, token string) (string, error) {
 				</t:RequestSecurityToken>
 			</s:Body>
 		</s:Envelope>
-	`)
-	if err != nil {
-		return "", err
-	}
+	`
 
 	data := onlineSamlWsfedAdfs{
-		Endpoint: endpoint,
-		Token:    token,
+		Endpoint: escapeParamString(endpoint),
+		Token:    token, // raw assertion XML
 	}
 
-	var tpl bytes.Buffer
-	if err := t.Execute(&tpl, data); err != nil {
-		return "", err
-	}
-
-	result := compactTemplate(tpl.String())
-
-	return result, nil
+	return render("onlineSamlWsfedAdfs", src, data)
 }

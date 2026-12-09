@@ -1,10 +1,5 @@
 package templates
 
-import (
-	"bytes"
-	"text/template"
-)
-
 // FbaWsTemplate : FbaWsTemplate
 func FbaWsTemplate(username, password string) (string, error) {
 	type fbaWsTemplate struct {
@@ -12,7 +7,7 @@ func FbaWsTemplate(username, password string) (string, error) {
 		Password string
 	}
 
-	t, err := template.New("fbaWsTemplate").Parse(`
+	const src = `
 		<?xml version="1.0" encoding="utf-8"?>
 		<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
 			<soap:Body>
@@ -22,22 +17,12 @@ func FbaWsTemplate(username, password string) (string, error) {
 				</Login>
 			</soap:Body>
 		</soap:Envelope>
-	`)
-	if err != nil {
-		return "", err
-	}
+	`
 
 	data := fbaWsTemplate{
 		Username: escapeParamString(username),
 		Password: escapeParamString(password),
 	}
 
-	var tpl bytes.Buffer
-	if err := t.Execute(&tpl, data); err != nil {
-		return "", err
-	}
-
-	result := compactTemplate(tpl.String())
-
-	return result, nil
+	return render("fbaWsTemplate", src, data)
 }

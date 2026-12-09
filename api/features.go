@@ -1,9 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/koltyakov/gosip"
 )
@@ -49,8 +49,8 @@ func (features *Features) Get() ([]*FeatureInfo, error) {
 func (features *Features) Add(featureID string, force bool) error {
 	endpoint := fmt.Sprintf("%s/Add", features.endpoint)
 	client := NewHTTPClient(features.client)
-	body := []byte(fmt.Sprintf(`{"featdefScope":0,"featureId":"%s","force":%t}`, featureID, force))
-	_, err := client.Post(endpoint, bytes.NewBuffer(body), features.config)
+	body := fmt.Sprintf(`{"featdefScope":0,"featureId":%s,"force":%t}`, jsonStringLiteral(featureID), force)
+	_, err := client.Post(endpoint, strings.NewReader(body), features.config)
 	return err
 }
 
@@ -58,7 +58,7 @@ func (features *Features) Add(featureID string, force bool) error {
 func (features *Features) Remove(featureID string, force bool) error {
 	endpoint := fmt.Sprintf("%s/Remove", features.endpoint)
 	client := NewHTTPClient(features.client)
-	body := []byte(fmt.Sprintf(`{"featureId":"%s","force":%t}`, featureID, force))
-	_, err := client.Post(endpoint, bytes.NewBuffer(body), features.config)
+	body := fmt.Sprintf(`{"featureId":%s,"force":%t}`, jsonStringLiteral(featureID), force)
+	_, err := client.Post(endpoint, strings.NewReader(body), features.config)
 	return err
 }

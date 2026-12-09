@@ -43,7 +43,7 @@ func (def *RoleDefinitions) GetByID(roleDefID int) (*RoleDefInfo, error) {
 
 // GetByName gets a role definition by its Name
 func (def *RoleDefinitions) GetByName(roleDefName string) (*RoleDefInfo, error) {
-	endpoint := fmt.Sprintf("%s/GetByName('%s')", def.endpoint, roleDefName)
+	endpoint := fmt.Sprintf("%s/GetByName('%s')", def.endpoint, odataPathStr(roleDefName))
 	return getRoleDef(def, endpoint)
 }
 

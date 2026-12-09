@@ -1,8 +1,10 @@
 package ondemand
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,18 +24,11 @@ var dlg = &dimension{
 }
 
 // onDemandAuthFlow authenticates using On-Demand flow
-func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
+func (c *AuthCnfg) onDemandAuthFlow(ctx context.Context, initialCookies *Cookies) (*Cookies, error) {
 	// DevTools websocket origin is allowed by lorca (Chrome 111+ requirement, #6)
 	var args []string
-
 	if c.ChromeArgs != nil {
-		for arg, val := range *c.ChromeArgs {
-			// Arg must start with "--" to be a valid Chrome argument
-			if !strings.HasPrefix(arg, "--") {
-				args = append(args, fmt.Sprintf("--%s=%s", arg, val))
-				fmt.Printf("Adding Chrome arg: %s=%s\n", arg, val)
-			}
-		}
+		args = chromeArgs(*c.ChromeArgs)
 	}
 
 	startURL := fmt.Sprintf("data:text/html;base64,%s", base64.StdEncoding.EncodeToString([]byte(getStartHTML(c.SiteURL))))
@@ -86,6 +81,8 @@ func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
 
 	var res flowResult
 	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case res = <-result:
 	case <-ui.Done():
 		res.err = fmt.Errorf("the sign in window is closed")
@@ -97,6 +94,23 @@ func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
 		return nil, fmt.Errorf("can't get authentication cookies")
 	}
 	return res.cookies, nil // the browser is closed with the deferred ui.Close
+}
+
+// chromeArgs builds Chrome command line switches, names are accepted with or without "--" prefix
+func chromeArgs(params map[string]string) []string {
+	args := make([]string, 0, len(params))
+	for name, val := range params {
+		arg := "--" + strings.TrimLeft(name, "-")
+		if arg == "--" {
+			continue
+		}
+		if val != "" {
+			arg += "=" + val
+		}
+		args = append(args, arg)
+	}
+	sort.Strings(args) // stable order
+	return args
 }
 
 func getStartHTML(siteURL string) string {

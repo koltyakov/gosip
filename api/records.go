@@ -51,7 +51,9 @@ func (records *Records) IsRecord() (bool, error) {
 
 // RecordDate checks record declaration date of this item
 func (records *Records) RecordDate() (time.Time, error) {
-	data, err := records.item.Select("OData__vti_ItemDeclaredRecord").Get()
+	// A scoped copy, the caller's item modifiers must not be modified
+	scoped := NewItem(records.item.client, records.item.endpoint, records.item.config)
+	data, err := scoped.Select("OData__vti_ItemDeclaredRecord").Get()
 	if err != nil {
 		if strings.Contains(err.Error(), "OData__vti_ItemDeclaredRecord") {
 			return time.Time{}, nil // in place records is not configured in a list
@@ -89,7 +91,8 @@ func (records *Records) Undeclare() error {
 // csomItemRecordMethod constructs CSOM API process query to cover missed REST API functionality
 func csomItemRecordMethod(item *Item, csomStaticMethod string, date *time.Time, config *RequestConfig) ([]byte, error) {
 	client := NewHTTPClient(item.client)
-	itemR, err := item.Select("Id").Get()
+	// A scoped copy, the caller's item modifiers must not be modified
+	itemR, err := NewItem(item.client, item.endpoint, item.config).Select("Id").Get()
 	if err != nil {
 		return nil, err
 	}
@@ -107,10 +110,10 @@ func csomItemRecordMethod(item *Item, csomStaticMethod string, date *time.Time, 
 
 	b.AddObject(csom.NewObjectProperty("Web"), nil)
 	b.AddObject(csom.NewObjectProperty("Lists"), nil)
-	b.AddObject(csom.NewObjectMethod("GetById", []string{`<Parameter Type="String">` + listR.Data().ID + `</Parameter>`}), nil)
+	b.AddObject(csom.NewObjectMethod("GetById", []string{`<Parameter Type="String">` + csomStr(listR.Data().ID) + `</Parameter>`}), nil)
 	b.AddObject(csom.NewObjectMethod("GetItemById", []string{`<Parameter Type="Number">` + strconv.Itoa(itemR.Data().ID) + `</Parameter>`}), nil)
 	b.AddAction(csom.NewAction(`
-		<StaticMethod TypeId="{ea8e1356-5910-4e69-bc05-d0c30ed657fc}" Name="`+csomStaticMethod+`" Id="{{.ID}}">
+		<StaticMethod TypeId="{ea8e1356-5910-4e69-bc05-d0c30ed657fc}" Name="`+csomStr(csomStaticMethod)+`" Id="{{.ID}}">
 			<Parameters>
 				<Parameter ObjectPathId="{{.ObjectID}}" />
 				`+timeParameter+`

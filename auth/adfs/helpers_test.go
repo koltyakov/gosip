@@ -29,7 +29,7 @@ func TestHelpersEdgeCases(t *testing.T) {
 			Password: "password",
 		}
 		parsedURL, _ := url.Parse(cnfg.SiteURL)
-		cacheKey := parsedURL.Host + "@adfs@" + cnfg.Username + "@" + cnfg.Password
+		cacheKey := cnfg.cacheKey(parsedURL.Host)
 		storage.Set(cacheKey, "token", 1*time.Minute)
 
 		if err := cnfg.CleanAuthCache(); err != nil {

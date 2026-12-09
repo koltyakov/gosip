@@ -66,7 +66,7 @@ func (attachments *Attachments) Get() (AttachmentsResp, error) {
 // Add uploads new attachment to the item
 func (attachments *Attachments) Add(name string, content io.Reader) (AttachmentResp, error) {
 	client := NewHTTPClient(attachments.client)
-	endpoint := fmt.Sprintf("%s/Add(FileName='%s')", attachments.endpoint, name)
+	endpoint := fmt.Sprintf("%s/Add(FileName='%s')", attachments.endpoint, odataPathStr(name))
 	return client.Post(endpoint, content, attachments.config)
 }
 
@@ -74,7 +74,7 @@ func (attachments *Attachments) Add(name string, content io.Reader) (AttachmentR
 func (attachments *Attachments) GetByName(fileName string) *Attachment {
 	return NewAttachment(
 		attachments.client,
-		fmt.Sprintf("%s('%s')", attachments.endpoint, fileName),
+		fmt.Sprintf("%s('%s')", attachments.endpoint, odataPathStr(fileName)),
 		attachments.config,
 	)
 }

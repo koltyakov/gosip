@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -144,8 +143,9 @@ func (folder *Folder) ListItemAllFields() (ListItemAllFieldsResp, error) {
 
 // GetItem gets this folder Item API object metadata
 func (folder *Folder) GetItem() (*Item, error) {
-	scoped := NewFolder(folder.client, folder.endpoint, folder.config)
-	data, err := scoped.Conf(HeadersPresets.Verbose).Select("Id").ListItemAllFields()
+	// A scoped copy with verbose mode forced, the caller's context and custom headers are kept
+	scoped := NewFolder(folder.client, folder.endpoint, readConfig(folder.config))
+	data, err := scoped.Select("Id").ListItemAllFields()
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +159,9 @@ func (folder *Folder) GetItem() (*Item, error) {
 	err = json.Unmarshal(data, &res)
 	if err != nil {
 		return nil, err
+	}
+	if res.Metadata.URI == "" {
+		return nil, fmt.Errorf("can't get item URI from the response")
 	}
 
 	item := NewItem(
@@ -180,20 +183,14 @@ func (folder *Folder) ContextInfo() (*ContextInfo, error) {
 // ensureFolder ensures folder existence by its server relative URL
 // mode: modern (SP 2016 and newer), legacy (SP 2013)
 func ensureFolder(web *Web, serverRelativeURL string, currentRelativeURL string, mode string) ([]byte, error) {
-	headers := map[string]string{}
-	maps.Copy(headers, getConfHeaders(web.config))
-	headers["X-Gosip-NoRetry"] = "true"
-	headers["X-Gosip-NoHooks"] = "true"
-	conf := &RequestConfig{
-		Headers: headers,
-	}
+	// A copy of the web's config, the context and custom headers are kept
+	conf := patchConfigHeaders(web.config, map[string]string{
+		"X-Gosip-NoRetry": "true",
+		"X-Gosip-NoHooks": "true",
+	})
 
-	getFolder := func(serverRelativeURL string) *Folder {
-		serverRelativeURL = url.PathEscape(serverRelativeURL)
-		return web.GetFolderByPath(serverRelativeURL)
-	}
+	getFolder := web.GetFolderByPath
 	if mode == "legacy" {
-		// Get folder is used in
 		getFolder = web.GetFolder
 	}
 
@@ -217,7 +214,12 @@ func ensureFolder(web *Web, serverRelativeURL string, currentRelativeURL string,
 
 	createFolders := expFolders[len(curFolders):]
 	for _, folder := range createFolders {
-		data, err = getFolder(currentRelativeURL).Folders().Add(url.PathEscape(folder))
+		name := folder
+		if mode == "modern" {
+			// Quote the decoded name before escaping the new path segment.
+			name = strings.ReplaceAll(name, "'", "''")
+		}
+		data, err = getFolder(currentRelativeURL).Folders().Add(url.PathEscape(name))
 		if err != nil {
 			return nil, err
 		}

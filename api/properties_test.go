@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -106,10 +105,6 @@ func TestProperties(t *testing.T) {
 				t.Error(err)
 			}
 		}
-	})
-
-	t.Run("PrintNoScriptWarning", func(t *testing.T) {
-		printNoScriptWarning("https://contoso.sharepoint.com", fmt.Errorf("System.UnauthorizedAccessException"))
 	})
 
 }

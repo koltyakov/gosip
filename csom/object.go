@@ -57,7 +57,11 @@ func NewObjectIdentity(identityPath string) Object {
 func (o *object) String() string {
 	o.err = nil
 
-	t, _ := template.New("objectPath").Parse(o.template)
+	t, err := template.New("objectPath").Parse(o.template)
+	if err != nil {
+		o.err = err
+		return o.template
+	}
 
 	data := &struct {
 		ID       int
@@ -93,3 +97,9 @@ func (o *object) GetParentID() int { return o.parentID }
 
 // CheckErr checks errors
 func (o *object) CheckErr() error { return o.err }
+
+// clone returns a copy of the object, builder clones must not share mutable state
+func (o *object) clone() *object {
+	c := *o
+	return &c
+}

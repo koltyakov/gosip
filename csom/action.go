@@ -91,7 +91,11 @@ func NewSetProperty(propertyName string, parameter string) Action {
 func (a *action) String() string {
 	a.err = nil
 
-	t, _ := template.New("action").Parse(a.template)
+	t, err := template.New("action").Parse(a.template)
+	if err != nil {
+		a.err = err
+		return a.template
+	}
 
 	data := &struct {
 		ID       int
@@ -124,3 +128,9 @@ func (a *action) GetObjectID() int { return a.objectID }
 
 // CheckErr checks if an action contains errors
 func (a *action) CheckErr() error { return a.err }
+
+// clone returns a copy of the action, builder clones must not share mutable state
+func (a *action) clone() *action {
+	c := *a
+	return &c
+}

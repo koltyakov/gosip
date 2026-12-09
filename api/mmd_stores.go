@@ -78,13 +78,13 @@ func (termStore *TermStore) csomBuilderEntry() csom.Builder {
 		// Term store by ID
 		b.AddObject(csom.NewObjectProperty("TermStores"), nil)
 		b.AddObject(csom.NewObjectMethod("GetById", []string{
-			fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termStore.id),
+			fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termStore.id)),
 		}), nil)
 	} else if len(termStore.name) > 0 {
 		// Term store by Name
 		b.AddObject(csom.NewObjectProperty("TermStores"), nil)
 		b.AddObject(csom.NewObjectMethod("GetByName", []string{
-			fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, termStore.name),
+			fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, csomStr(termStore.name)),
 		}), nil)
 	} else {
 		// Default term store
@@ -105,7 +105,7 @@ func (termStore *TermStore) Get() (map[string]any, error) {
 	for _, prop := range termStore.selectProps {
 		propertyXML := prop
 		if !strings.Contains(prop, "<") {
-			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, prop)
+			propertyXML = fmt.Sprintf(`<Property Name="%s" SelectAll="true" />`, csomStr(prop))
 		}
 		props = append(props, propertyXML)
 	}

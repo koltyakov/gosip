@@ -10,11 +10,13 @@ package addin
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 
 	"github.com/koltyakov/gosip"
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/cpass"
 )
 
@@ -32,8 +34,9 @@ type AuthCnfg struct {
 	ClientSecret string `json:"clientSecret"` // Client Secret obtained when registering the AddIn
 	Realm        string `json:"realm"`        // Your SharePoint Online tenant ID (optional)
 
-	masterKey string
-	client    *http.Client
+	masterKey       string
+	discoveredRealm string // distinguish a resolved Realm from a caller-supplied one
+	client          authutil.BoundClient
 }
 
 // ReadConfig reads private config with auth options
@@ -50,8 +53,19 @@ func (c *AuthCnfg) ReadConfig(privateFile string) error {
 
 // ParseConfig parses credentials from a provided JSON byte array content
 func (c *AuthCnfg) ParseConfig(byteValue []byte) error {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	var fields struct {
+		Realm *string `json:"realm"`
+	}
+	if err := json.Unmarshal(byteValue, &fields); err != nil {
+		return err
+	}
 	if err := json.Unmarshal(byteValue, &c); err != nil {
 		return err
+	}
+	if fields.Realm != nil {
+		c.discoveredRealm = ""
 	}
 
 	crypt := cpass.Cpass(c.masterKey)
@@ -74,7 +88,7 @@ func (c *AuthCnfg) WriteConfig(privateFile string) error {
 		SiteURL:      c.SiteURL,
 		ClientID:     c.ClientID,
 		ClientSecret: secret,
-		Realm:        c.Realm,
+		Realm:        c.getRealm(),
 	}
 	file, _ := json.MarshalIndent(config, "", "  ")
 	return os.WriteFile(privateFile, file, 0644)
@@ -92,13 +106,19 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "addin" }
 
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&addin.AuthCnfg{SiteURL:%q, ClientID:%q, ClientSecretHash:%q, Realm:%q}", c.SiteURL, c.ClientID, authutil.SecretHash(c.ClientSecret), c.configuredRealm())
+}
+
 // SetAuth authenticate request
 // noinspection GoUnusedParameter
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
-	if c.client == nil {
-		c.client = &httpClient.Client
-	}
-	authToken, _, err := c.GetAuth()
+	client := c.client.Get(httpClient)
+	authToken, _, err := getAuth(req.Context(), c, client)
 	if err != nil {
 		return err
 	}

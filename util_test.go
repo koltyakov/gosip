@@ -2,7 +2,6 @@ package gosip
 
 import (
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 )
@@ -49,11 +48,11 @@ func (c *AnonymousCnfg) SetAuth(req *http.Request, httpClient *SPClient) error {
 
 // Fake server bootstrap helper
 
-func startFakeServer(addr string, handler http.Handler) (io.Closer, error) {
-	srv := &http.Server{Addr: addr, Handler: handler}
+func startFakeServer(addr string, handler http.Handler) (*fakeServerCloser, error) {
 	if addr == "" {
-		addr = ":8989"
+		addr = "127.0.0.1:0" // a free port, tests can run concurrently
 	}
+	srv := &http.Server{Addr: addr, Handler: handler}
 
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -64,7 +63,7 @@ func startFakeServer(addr string, handler http.Handler) (io.Closer, error) {
 		_ = srv.Serve(listener.(*net.TCPListener))
 	}()
 
-	return &fakeServerCloser{srv: srv}, nil
+	return &fakeServerCloser{srv: srv, URL: "http://" + listener.Addr().String()}, nil
 }
 
 // fakeServerCloser shuts down a fake server together with its connections.
@@ -72,6 +71,7 @@ func startFakeServer(addr string, handler http.Handler) (io.Closer, error) {
 // the previous test's handler, as the default transport reuses them.
 type fakeServerCloser struct {
 	srv *http.Server
+	URL string // server base URL
 }
 
 func (c *fakeServerCloser) Close() error {

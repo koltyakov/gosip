@@ -16,6 +16,10 @@ var mockSrv *spmock.Server
 // with session cookies obtained via the mock sign in flow.
 func TestMain(m *testing.M) {
 	os.Exit(h.RunMocked(m, func(srv *spmock.Server, configs map[string]string) {
+		// RunMocked sets TMPDIR. Windows resolves os.TempDir using TMP.
+		if err := os.Setenv("TMP", os.Getenv("TMPDIR")); err != nil {
+			panic(err)
+		}
 		mockSrv = srv
 		cnfgPath = configs["ondemand"]
 		if err := seedCookieCache(srv, spmock.SPOSiteURL); err != nil {

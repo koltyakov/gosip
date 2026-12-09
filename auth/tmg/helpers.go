@@ -1,6 +1,7 @@
 package tmg
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/patrickmn/go-cache"
+
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 )
 
 var (
@@ -17,13 +20,16 @@ var (
 
 // GetAuth gets authentication
 func GetAuth(c *AuthCnfg) (string, int64, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
+	return getAuth(context.Background(), c, c.client.Get(nil))
+}
 
+func getAuth(ctx context.Context, c *AuthCnfg, client *http.Client) (string, int64, error) {
 	parsedURL, err := url.Parse(c.SiteURL)
 	if err != nil {
 		return "", 0, err
+	}
+	if parsedURL.Host == "" {
+		return "", 0, fmt.Errorf("site URL must be absolute, host is missing: %s", c.SiteURL)
 	}
 
 	cacheKey := parsedURL.Host + "@" + c.GetStrategy() + "@" + c.Username + "@" + c.Password
@@ -31,36 +37,31 @@ func GetAuth(c *AuthCnfg) (string, int64, error) {
 		return accessToken.(string), exp.Unix(), nil
 	}
 
-	redirect, err := detectCookieAuthURL(c, c.SiteURL)
+	// Auth flow requests don't follow redirects, a copy of the client is used
+	// so the client of API requests is not affected
+	client = authutil.NoRedirect(client)
+
+	redirect, err := detectCookieAuthURL(ctx, client, c.SiteURL)
 	if err != nil {
 		return "", 0, err
 	}
 
 	endpoint := fmt.Sprintf("%s://%s/CookieAuth.dll?Logon", parsedURL.Scheme, parsedURL.Host)
 
-	params := url.Values{}
-
-	querystr := strings.Replace(redirect.RawQuery, "GetLogon?", "", 1)
-	for part := range strings.SplitSeq(querystr, "&") {
-		p := strings.Split(part, "=")
-		if len(p) == 2 {
-			params.Set(p[0], p[1])
-		}
-	}
-
+	// Redirect query is in "GetLogon?curl=Z2F&reason=0&formdir=3" form, values are passed as is
+	params, _ := url.ParseQuery(strings.Replace(redirect.RawQuery, "GetLogon?", "", 1))
 	params.Set("username", c.Username)
 	params.Set("password", c.Password)
 
 	// TODO: keepalive agent for https
 
-	// client := &http.Client{
-	// 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	// 		return http.ErrUseLastResponse
-	// 	},
-	// }
-	c.client.CheckRedirect = doNotCheckRedirect
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(params.Encode()))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := c.client.Post(endpoint, "application/x-www-form-urlencoded", strings.NewReader(params.Encode()))
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", 0, err
 	}
@@ -74,30 +75,32 @@ func GetAuth(c *AuthCnfg) (string, int64, error) {
 		return "", 0, err
 	}
 
-	// fmt.Println(resp.StatusCode)
-	authCookie := resp.Header.Get("Set-Cookie") // TODO: parse TMG cookie only (?)
+	var cookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if strings.HasPrefix(strings.ToLower(c.Name), "cadata") && authutil.LiveCookie(c) {
+			cookie = c
+			break
+		}
+	}
+	if cookie == nil {
+		return "", 0, fmt.Errorf("no authentication cookie received from TMG, status: %d", resp.StatusCode)
+	}
 
-	// TODO: ttl detection
+	authCookie := authutil.CookiePair(cookie)
 	expiry := time.Hour
+	if expires := authutil.CookieExpiry(cookie); !expires.IsZero() {
+		expiry = min(expiry, authutil.CacheTTL(expires))
+	}
 	exp := time.Now().Add(expiry).Unix()
-	storage.Set(cacheKey, authCookie, expiry)
+	if expiry > 0 {
+		storage.Set(cacheKey, authCookie, expiry)
+	}
 
 	return authCookie, exp, nil
 }
 
-func detectCookieAuthURL(c *AuthCnfg, siteURL string) (*url.URL, error) {
-	if c.client == nil {
-		c.client = &http.Client{}
-	}
-
-	// client := &http.Client{
-	// 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	// 		return http.ErrUseLastResponse
-	// 	},
-	// }
-	c.client.CheckRedirect = doNotCheckRedirect
-
-	req, err := http.NewRequest("GET", siteURL, nil)
+func detectCookieAuthURL(ctx context.Context, client *http.Client, siteURL string) (*url.URL, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", siteURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +109,7 @@ func detectCookieAuthURL(c *AuthCnfg, siteURL string) (*url.URL, error) {
 	// req.Header.Set("Upgrade-Insecure-Requests", "1")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -126,9 +129,4 @@ func detectCookieAuthURL(c *AuthCnfg, siteURL string) (*url.URL, error) {
 	}
 
 	return redirect, nil
-}
-
-// doNotCheckRedirect *http.Client CheckRedirect callback to ignore redirects
-func doNotCheckRedirect(_ *http.Request, _ []*http.Request) error {
-	return http.ErrUseLastResponse
 }

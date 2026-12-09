@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,6 +22,7 @@ import (
 	"github.com/Azure/go-autorest/autorest/azure"
 	"github.com/Azure/go-autorest/autorest/azure/auth"
 	"github.com/koltyakov/gosip"
+	"github.com/koltyakov/gosip/auth/internal/authutil"
 	"github.com/koltyakov/gosip/cpass"
 	"github.com/patrickmn/go-cache"
 )
@@ -53,6 +54,7 @@ type AuthCnfg struct {
 	CertPass string `json:"certPass"` // Azure certificate export password
 
 	authorizer  autorest.Authorizer
+	initMu      authutil.InitLock
 	privateFile string
 	masterKey   string
 }
@@ -71,10 +73,19 @@ func (c *AuthCnfg) ReadConfig(privateFile string) error {
 
 // ParseConfig parses credentials from a provided JSON byte array content
 func (c *AuthCnfg) ParseConfig(byteValue []byte) error {
-	if err := json.Unmarshal(byteValue, &c); err != nil {
+	var fields struct {
+		CertPath *string `json:"certPath"`
+	}
+	if err := json.Unmarshal(byteValue, &fields); err != nil {
 		return err
 	}
-	c.CertPath = path.Join(path.Dir(c.privateFile), c.CertPath)
+	if err := json.Unmarshal(byteValue, c); err != nil {
+		return err
+	}
+	if fields.CertPath != nil && c.CertPath != "" && c.privateFile != "" && !filepath.IsAbs(c.CertPath) {
+		c.CertPath = filepath.Join(filepath.Dir(c.privateFile), c.CertPath)
+	}
+	c.authorizer = nil
 	crypt := cpass.Cpass(c.masterKey)
 	secret, err := crypt.Decode(c.CertPass)
 	if err == nil {
@@ -106,24 +117,40 @@ func (c *AuthCnfg) SetMasterkey(masterKey string) { c.masterKey = masterKey }
 
 // GetAuth authenticates, receives access token
 func (c *AuthCnfg) GetAuth() (string, int64, error) {
-	if c.authorizer == nil {
-		u, _ := url.Parse(c.SiteURL)
-		resource := fmt.Sprintf("https://%s", u.Host)
+	authorizer, err := c.getAuthorizer()
+	if err != nil {
+		return "", 0, err
+	}
+	return c.getToken(authorizer)
+}
 
-		config := auth.NewClientCertificateConfig(c.CertPath, c.CertPass, c.ClientID, c.TenantID)
-		config.Resource = resource
-
-		// Auto-detect Azure AD endpoint from SharePoint URL
-		config.AADEndpoint = getAADEndpoint(u.Host)
-
-		authorizer, err := config.Authorizer()
-		if err != nil {
-			return "", 0, err
-		}
-		c.authorizer = authorizer
+// getAuthorizer lazily creates the authorizer, safe for concurrent use
+func (c *AuthCnfg) getAuthorizer() (autorest.Authorizer, error) {
+	mu := c.initMu.Mutex()
+	mu.Lock()
+	defer mu.Unlock()
+	if c.authorizer != nil {
+		return c.authorizer, nil
 	}
 
-	return c.getToken()
+	host, err := authutil.SiteHost(c.SiteURL)
+	if err != nil {
+		return nil, err
+	}
+	resource := fmt.Sprintf("https://%s", host)
+
+	config := auth.NewClientCertificateConfig(c.CertPath, c.CertPass, c.ClientID, c.TenantID)
+	config.Resource = resource
+
+	// Auto-detect Azure AD endpoint from SharePoint URL
+	config.AADEndpoint = getAADEndpoint(host)
+
+	authorizer, err := config.Authorizer()
+	if err != nil {
+		return nil, err
+	}
+	c.authorizer = authorizer
+	return authorizer, nil
 }
 
 // getAADEndpoint returns the Azure AD endpoint based on SharePoint domain
@@ -146,6 +173,14 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "azurecert" }
 
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state must not be part of it
+// and secrets are represented by a hash only.
+// Embedding strategies with additional identity fields must override GoString.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&azurecert.AuthCnfg{SiteURL:%q, TenantID:%q, ClientID:%q, CertPath:%q, CertPassHash:%q}", c.SiteURL, c.TenantID, c.ClientID, c.CertPath, authutil.SecretHash(c.CertPass))
+}
+
 // SetAuth authenticates request
 // noinspection GoUnusedParameter
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
@@ -159,20 +194,23 @@ func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error 
 }
 
 // Getting token with prepare for external usage scenarious
-func (c *AuthCnfg) getToken() (string, int64, error) {
+func (c *AuthCnfg) getToken(authorizer autorest.Authorizer) (string, int64, error) {
 	// Get from cache
 	parsedURL, err := url.Parse(c.SiteURL)
 	if err != nil {
 		return "", 0, err
 	}
-	cacheKey := parsedURL.Host + "@" + c.GetStrategy() + "@" + c.TenantID + "@" + c.ClientID
+	cacheKey := fmt.Sprintf("%q@azurecert@%q@%q@%q@%q", parsedURL.Host, c.TenantID, c.ClientID, c.CertPath, authutil.SecretHash(c.CertPass))
 	if accessToken, exp, found := storage.GetWithExpiration(cacheKey); found {
 		return accessToken.(string), exp.Unix(), nil
 	}
 
 	// Get token
-	req, _ := http.NewRequest("GET", c.SiteURL, nil)
-	req, err = c.authorizer.WithAuthorization()(preparer{}).Prepare(req)
+	req, err := http.NewRequest("GET", c.SiteURL, nil)
+	if err != nil {
+		return "", 0, err
+	}
+	req, err = authorizer.WithAuthorization()(preparer{}).Prepare(req)
 	if err != nil {
 		return "", 0, err
 	}
@@ -186,17 +224,16 @@ func (c *AuthCnfg) getToken() (string, int64, error) {
 		return "", 0, fmt.Errorf("can't decode jwt base64 string")
 	}
 	j := struct {
-		Exp int64 `json:"exp"`
+		Exp *int64 `json:"exp"`
 	}{}
 	_ = json.Unmarshal(jsonBytes, &j)
 
-	// Save to cache
-	exp := time.Unix(j.Exp, 0).Add(-60 * time.Second)
-	storage.Set(cacheKey, token, time.Until(exp))
+	ttl := authutil.JWTCacheTTL(j.Exp)
+	if ttl > 0 {
+		storage.Set(cacheKey, token, ttl)
+	}
 
-	// fmt.Println(time.Until(exp))
-
-	return token, exp.Unix(), nil
+	return token, time.Now().Add(ttl).Unix(), nil
 }
 
 // Preparer implements autorest.Preparer interface

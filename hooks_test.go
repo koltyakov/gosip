@@ -8,8 +8,7 @@ import (
 )
 
 func TestHooks(t *testing.T) {
-	siteURL := "http://localhost:8989"
-	closer, err := startFakeServer(":8989", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	closer, err := startFakeServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// produce an error
 		if r.RequestURI == "/_api/error" {
 			// intentional 404
@@ -34,6 +33,7 @@ func TestHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	siteURL := closer.URL
 	defer func() { _ = closer.Close() }()
 
 	t.Run("Hooks", func(t *testing.T) {
