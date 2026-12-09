@@ -80,23 +80,21 @@ func EscapePathURI(s string) string {
 }
 
 // getConfHeaders resolves headers from config overrides
+// Returns a copy, callers may modify it without affecting the (possibly shared) config
 func getConfHeaders(config *RequestConfig) map[string]string {
 	headers := map[string]string{}
 	if config != nil {
-		headers = config.Headers
+		maps.Copy(headers, config.Headers)
 	}
 	return headers
 }
 
 // patchConfigHeaders patches config headers and returns a copy of config
 func patchConfigHeaders(config *RequestConfig, headers map[string]string) *RequestConfig {
-	conf := &RequestConfig{}
+	conf := &RequestConfig{Headers: map[string]string{}}
 	if config != nil {
 		conf.Context = config.Context
-		conf.Headers = config.Headers
-	}
-	if conf.Headers == nil {
-		conf.Headers = map[string]string{}
+		maps.Copy(conf.Headers, config.Headers)
 	}
 	maps.Copy(conf.Headers, headers)
 	return conf

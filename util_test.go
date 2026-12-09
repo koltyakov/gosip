@@ -64,5 +64,20 @@ func startFakeServer(addr string, handler http.Handler) (io.Closer, error) {
 		_ = srv.Serve(listener.(*net.TCPListener))
 	}()
 
-	return listener, nil
+	return &fakeServerCloser{srv: srv}, nil
+}
+
+// fakeServerCloser shuts down a fake server together with its connections.
+// Closing only the listener would leave keep-alive connections served by
+// the previous test's handler, as the default transport reuses them.
+type fakeServerCloser struct {
+	srv *http.Server
+}
+
+func (c *fakeServerCloser) Close() error {
+	err := c.srv.Close()
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr.CloseIdleConnections()
+	}
+	return err
 }

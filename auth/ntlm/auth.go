@@ -10,13 +10,12 @@ package ntlm
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
-
-	"github.com/Azure/go-ntlmssp"
 
 	"github.com/koltyakov/gosip"
 	"github.com/koltyakov/gosip/cpass"
@@ -44,7 +43,7 @@ type AuthCnfg struct {
 	Password string `json:"password"` // AD user password
 
 	masterKey string
-	transport ntlmssp.Negotiator
+	transport *transport
 	mux       sync.Mutex
 }
 
@@ -115,23 +114,40 @@ func (c *AuthCnfg) GetSiteURL() string { return c.SiteURL }
 // GetStrategy gets auth strategy name
 func (c *AuthCnfg) GetStrategy() string { return "ntlm" }
 
+// baseTransport resolves the transport NTLM negotiation runs over: the client's custom
+// transport, or a copy of http.DefaultTransport (proxy, timeouts, TLS settings).
+// The copy has its own connection pool: NTLM authenticates connections, which must
+// not be reused by clients with other credentials sharing the default transport.
+func baseTransport(custom http.RoundTripper) http.RoundTripper {
+	if custom != nil {
+		return custom
+	}
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		return def.Clone()
+	}
+	return http.DefaultTransport
+}
+
+// GoString provides a stable representation of the config for `%#v` formatting.
+// gosip caches digests by `%#v` of auth configs; runtime state (transport, mutex)
+// must not be part of it, it's mutated by concurrent requests. Secrets are omitted.
+func (c *AuthCnfg) GoString() string {
+	return fmt.Sprintf("&ntlm.AuthCnfg{SiteURL:%q, Domain:%q, Username:%q}", c.SiteURL, c.Domain, c.Username)
+}
+
 // SetAuth authenticate request
 func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error {
 	// NTLM + Negotiation
+	// The client transport is wrapped once under the lock, which every request passes
+	// before sending, so concurrent requests only read httpClient.Transport afterwards
 	c.mux.Lock()
-	if c.transport.RoundTripper == nil {
-		c.transport = ntlmssp.Negotiator{
-			RoundTripper: &http.Transport{},
-		}
+	if _, wrapped := httpClient.Transport.(*transport); !wrapped {
+		c.transport = newTransport(baseTransport(httpClient.Transport))
+		httpClient.Transport = c.transport
 	}
 	c.mux.Unlock()
 
-	if httpClient.Transport != nil && httpClient.Transport != c.transport {
-		c.transport.RoundTripper = httpClient.Transport // custom transport
-	}
-	httpClient.Transport = c.transport
-
-	// The negotiator sends these credentials only through the NTLM/Negotiate handshake,
+	// The transport sends these credentials only through the NTLM/Negotiate handshake,
 	// never as Basic auth (ntlmssp.Negotiator.AllowBasicAuth is left false)
 	req.SetBasicAuth(qualifyUsername(c.Domain, c.Username), c.Password)
 	return nil

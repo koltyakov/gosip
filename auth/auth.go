@@ -9,8 +9,10 @@ import (
 	"github.com/koltyakov/gosip"
 	"github.com/koltyakov/gosip/auth/addin"
 	"github.com/koltyakov/gosip/auth/adfs"
+	"github.com/koltyakov/gosip/auth/anon"
 	"github.com/koltyakov/gosip/auth/azurecert"
 	"github.com/koltyakov/gosip/auth/azurecreds"
+	"github.com/koltyakov/gosip/auth/azureenv"
 	"github.com/koltyakov/gosip/auth/device"
 	"github.com/koltyakov/gosip/auth/fba"
 	"github.com/koltyakov/gosip/auth/ntlm"
@@ -26,10 +28,14 @@ func NewAuthByStrategy(strategy string) (gosip.AuthCnfg, error) {
 	switch strategy {
 	case "ondemand":
 		auth = &ondemand.AuthCnfg{}
+	case "anonymous":
+		auth = &anon.AuthCnfg{}
 	case "azurecert":
 		auth = &azurecert.AuthCnfg{}
 	case "azurecreds":
 		auth = &azurecreds.AuthCnfg{}
+	case "azureenv":
+		auth = &azureenv.AuthCnfg{}
 	case "device":
 		auth = &device.AuthCnfg{}
 	case "addin":
@@ -77,7 +83,9 @@ func NewAuthFromFile(privateFile string) (gosip.AuthCnfg, error) {
 		return nil, err
 	}
 
-	if err := auth.ParseConfig(byteValue); err != nil {
+	// ReadConfig (vs ParseConfig) lets strategies resolve paths relative to
+	// the config file location, e.g. azurecert's certPath
+	if err := auth.ReadConfig(privateFile); err != nil {
 		return nil, err
 	}
 

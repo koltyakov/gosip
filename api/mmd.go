@@ -71,18 +71,13 @@ func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig,
 	if err != nil {
 		// Retry Terms update conflicts
 		if strings.Contains(err.Error(), "Term update failed because of save conflict") {
-			if config == nil {
-				config = &RequestConfig{}
-			}
-			if config.Headers == nil {
-				config.Headers = map[string]string{}
-			}
-			retryStr, ok := config.Headers["X-Gosip-Retry"]
+			retryStr, ok := getConfHeaders(config)["X-Gosip-Retry"]
 			if !ok {
 				retryStr = "0"
 			}
 			retry, _ := strconv.Atoi(retryStr)
-			config.Headers["X-Gosip-Retry"] = strconv.Itoa(retry + 1)
+			// A copy, the caller's (possibly shared) config must not be modified
+			config = patchConfigHeaders(config, map[string]string{"X-Gosip-Retry": strconv.Itoa(retry + 1)})
 			if retry+1 <= 5 {
 				return csomResponse(httpClient, siteURL, config, csomBuilder)
 			}

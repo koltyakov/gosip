@@ -2,13 +2,19 @@ package auth
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/koltyakov/gosip/auth/azurecert"
 )
 
 func TestAuthResolver(t *testing.T) {
 	strategies := []string{
+		"anonymous",
+		"ondemand",
 		"azurecert",
 		"azurecreds",
+		"azureenv",
 		"device",
 		"addin",
 		"adfs",
@@ -66,5 +72,27 @@ func TestAuthFileResolver(t *testing.T) {
 
 	if cnfg.GetStrategy() != "saml" {
 		t.Errorf("strategy should be saml, but %s", cnfg.GetStrategy())
+	}
+}
+
+func TestAuthFileResolverRelativePaths(t *testing.T) {
+	// Paths in configs (e.g. azurecert's certPath) are relative to the config file
+	dir := t.TempDir()
+	cnfgPath := filepath.Join(dir, "private.json")
+	if err := os.WriteFile(cnfgPath, []byte(`{
+		"strategy": "azurecert",
+		"siteUrl": "https://contoso.sharepoint.com",
+		"certPath": "cert.pfx"
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cnfg, err := NewAuthFromFile(cnfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPath := cnfg.(*azurecert.AuthCnfg).CertPath
+	if filepath.Clean(certPath) != filepath.Join(dir, "cert.pfx") {
+		t.Errorf("certPath is not resolved relative to the config file: %s", certPath)
 	}
 }

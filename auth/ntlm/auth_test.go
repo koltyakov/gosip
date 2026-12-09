@@ -12,7 +12,6 @@ var (
 	cnfgPath = "./config/private.onprem-ntlm.json"
 )
 
-// ToDo: Check why tests fails when is called after another
 func TestCheckTransport(t *testing.T) {
 	if !h.ConfigExists(cnfgPath) {
 		t.Skip("No auth config provided")

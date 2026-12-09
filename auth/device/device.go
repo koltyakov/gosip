@@ -130,7 +130,10 @@ func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error 
 func (c *AuthCnfg) CleanTokenCache() error {
 	tokenCachePath := c.getTokenCachePath()
 
-	delete(tokenCache, c.ClientID)
+	// In-memory cache is keyed by resource (see GetAuth)
+	if u, err := url.Parse(c.SiteURL); err == nil {
+		delete(tokenCache, fmt.Sprintf("https://%s", u.Host))
+	}
 	if err := os.Remove(tokenCachePath); err != nil {
 		return err
 	}

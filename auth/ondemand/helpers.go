@@ -9,6 +9,12 @@ import (
 	"github.com/koltyakov/lorca"
 )
 
+// dimension struct for defining height and width
+type dimension struct {
+	Width  int
+	Height int
+}
+
 // Settings dialog window size
 var dlg = &dimension{
 	Width:  580,
@@ -17,19 +23,8 @@ var dlg = &dimension{
 
 // onDemandAuthFlow authenticates using On-Demand flow
 func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
+	// DevTools websocket origin is allowed by lorca (Chrome 111+ requirement, #6)
 	var args []string
-
-	if screen, err := getScreenSize(); err == nil && screen.Height != 0 && screen.Width != 0 {
-		args = append(
-			args,
-			fmt.Sprintf(
-				"--window-position=%d,%d",
-				(screen.Width-dlg.Width)/2,
-				(screen.Height-dlg.Height)/2,
-			),
-			"--remote-allow-origins=*", // #6
-		)
-	}
 
 	if c.ChromeArgs != nil {
 		for arg, val := range *c.ChromeArgs {
@@ -48,6 +43,8 @@ func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
 	}
 	defer func() { _ = ui.Close() }()
 
+	centerWindow(ui)
+
 	if initialCookies != nil {
 		for _, cookie := range *initialCookies {
 			ui.Send("Network.setCookie", cookie.toMap())
@@ -56,36 +53,50 @@ func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
 
 	_ = ui.Load(c.SiteURL)
 
-	cookies := &Cookies{}
-	var e error
-
+	// Wait for the sign in to land on the site, then read its cookies.
+	// The result is passed over a channel: the browser exit (ui.Done) gives no
+	// memory ordering guarantees for values written by the polling goroutine.
+	type flowResult struct {
+		cookies *Cookies
+		err     error
+	}
+	result := make(chan flowResult, 1)
 	go func() {
 		currentURL := ""
 		for !strings.Contains(strings.ToLower(currentURL), strings.ToLower(c.SiteURL)) {
-			newURL := ui.Eval("window.location.href").String()
-			if currentURL != newURL {
-				currentURL = newURL
+			select {
+			case <-ui.Done():
+				return // the window is closed by the user
+			case <-time.After(100 * time.Millisecond):
 			}
-			time.Sleep(500 * time.Microsecond)
+			currentURL = ui.Eval("window.location.href").String()
 		}
+		cookies := &Cookies{}
 		resp := ui.Send("Network.getCookies", nil)
-		if resp.Err() != nil {
-			e = resp.Err()
+		if err := resp.Err(); err != nil {
+			result <- flowResult{err: err}
 			return
 		}
 		if err := resp.Object()["cookies"].To(&cookies); err != nil {
-			e = err
+			result <- flowResult{err: err}
+			return
 		}
-		_ = ui.Close()
+		result <- flowResult{cookies: cookies}
 	}()
 
-	<-ui.Done()
-
-	if len(*cookies) == 0 {
-		e = fmt.Errorf("can't get authentication cookies")
+	var res flowResult
+	select {
+	case res = <-result:
+	case <-ui.Done():
+		res.err = fmt.Errorf("the sign in window is closed")
 	}
-
-	return cookies, e
+	if res.err != nil {
+		return nil, res.err
+	}
+	if res.cookies == nil || len(*res.cookies) == 0 {
+		return nil, fmt.Errorf("can't get authentication cookies")
+	}
+	return res.cookies, nil // the browser is closed with the deferred ui.Close
 }
 
 func getStartHTML(siteURL string) string {
@@ -124,4 +135,27 @@ func getStartHTML(siteURL string) string {
 			</body>
 		</html>
 	`
+}
+
+// centerWindow places the sign in window in the middle of the screen it's opened on.
+// Screen dimensions are read from the window's own page, so no extra browser is started.
+func centerWindow(ui lorca.UI) {
+	screen := struct {
+		Width  int `json:"w"`
+		Height int `json:"h"`
+		Left   int `json:"l"`
+		Top    int `json:"t"`
+	}{}
+	if err := ui.Eval(`({w: screen.availWidth, h: screen.availHeight, l: screen.availLeft || 0, t: screen.availTop || 0})`).To(&screen); err != nil {
+		return
+	}
+	if screen.Width < dlg.Width || screen.Height < dlg.Height {
+		return
+	}
+	_ = ui.SetBounds(lorca.Bounds{
+		Left:   screen.Left + (screen.Width-dlg.Width)/2,
+		Top:    screen.Top + (screen.Height-dlg.Height)/2,
+		Width:  dlg.Width,
+		Height: dlg.Height,
+	})
 }

@@ -1,0 +1,138 @@
+# Runs the complete test suite against the in-process SharePoint mock (./test/spmock):
+# authentication strategies, Fluent API, CSOM, utilities. No SharePoint environment,
+# credentials or secrets are used, see ./test/README.md.
+name: Tests
+
+on:
+  push:
+    branches: [master, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Explicit test target, the mock is also the default
+  GOSIP_TEST_ENV: mock
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Verify modules
+        run: |
+          go mod download
+          go mod verify
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+
+  test:
+    name: Test (Go ${{ matrix.go }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        # Minimal supported version (go.mod) and the latest release
+        go: ["1.25.x", stable]
+        include:
+          - os: macos-latest
+            go: stable
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (race detector)
+        run: go test ./... -race -count=1 -coverprofile=coverage.out -covermode=atomic
+
+      - name: Test (repeated runs, catches state leaking between tests)
+        run: go test ./... -count=3
+
+      - name: Coverage summary
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
+        run: go tool cover -func=coverage.out | tail -1
+
+      - name: Upload coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.out
+
+  api-auth-matrix:
+    name: API tests via ${{ matrix.auth }} auth
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # User context strategies (app-only strategies have no user, see test/spmock/README.md)
+        auth:
+          - spo-user
+          - spo-adfs
+          - spo-azurecreds
+          - spo-device
+          - onprem-ntlm
+          - onprem-adfs
+          - onprem-wap
+          - onprem-wap-adfs
+          - onprem-fba
+          - onprem-tmg
+    env:
+      GOSIP_TEST_AUTH: ${{ matrix.auth }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: API tests
+        run: go test ./api/... -race -count=1 -v
+
+      - name: API tests (parallel)
+        # GOMAXPROCS makes API tests run with t.Parallel
+        env:
+          GOMAXPROCS: "10"
+        run: go test ./api/... -race -count=1
+
+  browser:
+    name: On-demand auth in headless Chrome
+    runs-on: ubuntu-latest
+    env:
+      GOSIP_BROWSER_TESTS: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Chrome version
+        run: google-chrome --version
+
+      - name: Browser flow
+        run: go test ./auth/ondemand/... -run TestBrowserFlow -race -count=1 -v

@@ -4,14 +4,18 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func TestDigest(t *testing.T) {
-	siteURL := "http://localhost:8989"
+	// Digests are cached per site URL, a unique sub path keeps the test independent
+	// of other tests and repeated runs (-count)
+	subPath := fmt.Sprintf("/digest-%d", time.Now().UnixNano())
+	siteURL := "http://localhost:8989" + subPath
 	digestTriggered := false
 	closer, err := startFakeServer(":8989", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// faking digest response
-		if r.RequestURI == "/_api/ContextInfo" {
+		if r.RequestURI == subPath+"/_api/ContextInfo" {
 			digestTriggered = true
 			_, _ = fmt.Fprintf(w, `{"d":{"GetContextWebInformation":{"FormDigestValue":"FAKE","FormDigestTimeoutSeconds":120,"LibraryVersion":"FAKE"}}}`)
 			return
