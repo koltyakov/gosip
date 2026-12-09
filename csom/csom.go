@@ -129,7 +129,7 @@ func (b *builder) Compile() (string, error) {
 			}
 			errStr += e.Error()
 		}
-		return csomPkg, fmt.Errorf(errStr)
+		return csomPkg, fmt.Errorf("%s", errStr)
 	}
 	return csomPkg, nil
 }

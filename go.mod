@@ -1,6 +1,6 @@
 module github.com/koltyakov/gosip
 
-go 1.19
+go 1.25.0
 
 require (
 	github.com/Azure/go-autorest/autorest v0.11.30
@@ -22,9 +22,9 @@ require (
 	github.com/dimchansky/utfbom v1.1.1 // indirect
 	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
 	github.com/mitchellh/go-homedir v1.1.0 // indirect
-	golang.org/x/crypto v0.33.0 // indirect
-	golang.org/x/net v0.21.0 // indirect
-	golang.org/x/sys v0.30.0 // indirect
+	golang.org/x/crypto v0.52.0 // indirect
+	golang.org/x/net v0.55.0 // indirect
+	golang.org/x/sys v0.45.0 // indirect
 )
 
 // replace github.com/koltyakov/gosip => ./

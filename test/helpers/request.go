@@ -58,7 +58,7 @@ func CheckRequest(auth gosip.AuthCnfg, cnfgPath string) error {
 	}
 
 	if results.Error.Message.Value != "" {
-		return fmt.Errorf(results.Error.Message.Value)
+		return fmt.Errorf("%s", results.Error.Message.Value)
 	}
 
 	return nil
