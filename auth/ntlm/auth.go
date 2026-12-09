@@ -72,11 +72,18 @@ func (c *AuthCnfg) ParseConfig(byteValue []byte) error {
 		c.Password = pass
 	}
 
-	if c.Domain != "" && !strings.Contains(c.Username, "\\") && !strings.Contains(c.Username, "@") {
-		c.Username = c.Domain + "\\" + c.Username
-	}
+	c.Username = qualifyUsername(c.Domain, c.Username)
 
 	return nil
+}
+
+// qualifyUsername prefixes a bare username with the domain (DOMAIN\user).
+// Usernames that are already qualified (DOMAIN\user or a UPN) are returned unchanged.
+func qualifyUsername(domain, username string) string {
+	if domain == "" || strings.Contains(username, "\\") || strings.Contains(username, "@") {
+		return username
+	}
+	return domain + "\\" + username
 }
 
 // WriteConfig writes private config with auth options
@@ -124,6 +131,8 @@ func (c *AuthCnfg) SetAuth(req *http.Request, httpClient *gosip.SPClient) error 
 	}
 	httpClient.Transport = c.transport
 
-	req.SetBasicAuth(c.Username, c.Password)
+	// The negotiator sends these credentials only through the NTLM/Negotiate handshake,
+	// never as Basic auth (ntlmssp.Negotiator.AllowBasicAuth is left false)
+	req.SetBasicAuth(qualifyUsername(c.Domain, c.Username), c.Password)
 	return nil
 }
