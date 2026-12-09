@@ -57,8 +57,7 @@ func (c *SPClient) shouldRetry(req *http.Request, resp *http.Response, retries i
 		} else {
 			// Add jitter of ±15% to reduce thundering herd
 			// Keep the same mean by sampling a factor in [0.85, 1.15]
-			// Seed once per process; if not seeded yet rand will auto-seed with time.Now in Go1.20+, but we seed here for older versions.
-			rand.Seed(time.Now().UnixNano())
+			// The global math/rand source is randomly seeded since Go 1.20, no explicit seeding needed
 			jitterFactor := 0.85 + rand.Float64()*(1.15-0.85)
 			sleepTimeout = time.Duration(float64(sleepTimeout) * jitterFactor)
 		}

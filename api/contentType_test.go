@@ -49,7 +49,7 @@ func TestContentType(t *testing.T) {
 
 	t.Run("UpdateDelete", func(t *testing.T) {
 		guid := uuid.New().String()
-		ctID := "0x0100" + strings.ToUpper(strings.Replace(guid, "-", "", -1))
+		ctID := "0x0100" + strings.ToUpper(strings.ReplaceAll(guid, "-", ""))
 		ct := []byte(TrimMultiline(`{
 			"Group":"Custom Content Types",
 			"Id":{"StringValue":"` + ctID + `"},

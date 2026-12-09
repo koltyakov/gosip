@@ -174,8 +174,8 @@ func readDotEnv() {
 	defer func() { _ = envFile.Close() }()
 
 	byteValue, _ := io.ReadAll(envFile)
-	keyVals := strings.Split(string(byteValue), "\n")
-	for _, keyVal := range keyVals {
+	keyVals := strings.SplitSeq(string(byteValue), "\n")
+	for keyVal := range keyVals {
 		kv := strings.SplitN(keyVal, "=", 2)
 		if len(kv) == 2 {
 			_ = os.Setenv(kv[0], kv[1])

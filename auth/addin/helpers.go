@@ -208,7 +208,7 @@ func getRealm(c *AuthCnfg) (string, error) {
 
 	authHeader := resp.Header.Get("www-authenticate")
 
-	for _, part := range strings.Split(authHeader, `",`) {
+	for part := range strings.SplitSeq(authHeader, `",`) {
 		p := strings.Split(part, `="`)
 		if p[0] == "Bearer realm" {
 			storage.Set(cacheKey, p[0], 60*time.Minute)

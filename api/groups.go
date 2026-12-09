@@ -45,9 +45,9 @@ func (groups *Groups) Get() (GroupsResp, error) {
 
 // Add creates new group with a specified name. Additional metadata can optionally be provided as string map object.
 // `metadata` should correspond to SP.Group type.
-func (groups *Groups) Add(title string, metadata map[string]interface{}) (GroupResp, error) {
+func (groups *Groups) Add(title string, metadata map[string]any) (GroupResp, error) {
 	if metadata == nil {
-		metadata = make(map[string]interface{})
+		metadata = make(map[string]any)
 	}
 	metadata["__metadata"] = map[string]string{
 		"type": "SP.Group",

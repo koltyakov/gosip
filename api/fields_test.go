@@ -67,7 +67,7 @@ func TestFields(t *testing.T) {
 	})
 
 	t.Run("Add", func(t *testing.T) {
-		title := strings.Replace(uuid.New().String(), "-", "", -1)
+		title := strings.ReplaceAll(uuid.New().String(), "-", "")
 		fm := []byte(`{"__metadata":{"type":"SP.FieldText"},"Title":"` + title + `","FieldTypeKind":2,"MaxLength":255}`)
 		if _, err := web.Fields().Add(fm); err != nil {
 			t.Error(err)

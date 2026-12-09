@@ -206,13 +206,13 @@ func (c *SPClient) Execute(req *http.Request) (*http.Response, error) {
 
 		// Return meaningful error message
 		var outErr error
-		if !(resp.StatusCode >= 200 && resp.StatusCode < 300) {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			var buf bytes.Buffer
 			tee := io.TeeReader(resp.Body, &buf)
 			details, _ := io.ReadAll(tee)
 			bodyText := string(details)
 			// Unescape unicode-escaped error messages for non Latin languages
-			if unescaped, e := strconv.Unquote("\"" + strings.Replace(bodyText, "\"", "\\\"", -1) + "\""); e == nil {
+			if unescaped, e := strconv.Unquote("\"" + strings.ReplaceAll(bodyText, "\"", "\\\"") + "\""); e == nil {
 				bodyText = unescaped
 			}
 			outErr = &SPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: bodyText}

@@ -61,7 +61,7 @@ func (c *AuthCnfg) onDemandAuthFlow(initialCookies *Cookies) (*Cookies, error) {
 
 	go func() {
 		currentURL := ""
-		for strings.Index(strings.ToLower(currentURL), strings.ToLower(c.SiteURL)) == -1 {
+		for !strings.Contains(strings.ToLower(currentURL), strings.ToLower(c.SiteURL)) {
 			newURL := ui.Eval("window.location.href").String()
 			if currentURL != newURL {
 				currentURL = newURL

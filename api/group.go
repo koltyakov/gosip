@@ -82,7 +82,7 @@ func (group *Group) Users() *Users {
 func (group *Group) AddUser(loginName string) error {
 	endpoint := fmt.Sprintf("%s/Users", group.ToURL())
 	client := NewHTTPClient(group.client)
-	metadata := make(map[string]interface{})
+	metadata := make(map[string]any)
 	metadata["__metadata"] = map[string]string{
 		"type": "SP.User",
 	}

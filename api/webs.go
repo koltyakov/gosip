@@ -47,11 +47,11 @@ func (webs *Webs) Get() (WebsResp, error) {
 // `url` stands for a system friendly URI (e.g. `finances`) while `title` is a human friendly name (e.g. `Financial Department`).
 // Along with title and url additional metadata can be provided in optional `metadata` string map object.
 // `metadata` props should correspond to `SP.WebCreationInformation` API type. Some props have defaults as Language (1033), WebTemplate (STS), etc.
-func (webs *Webs) Add(title string, url string, metadata map[string]interface{}) (WebResp, error) {
+func (webs *Webs) Add(title string, url string, metadata map[string]any) (WebResp, error) {
 	endpoint := fmt.Sprintf("%s/Add", webs.endpoint)
 
 	if metadata == nil {
-		metadata = make(map[string]interface{})
+		metadata = make(map[string]any)
 	}
 
 	metadata["__metadata"] = map[string]string{

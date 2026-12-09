@@ -17,7 +17,7 @@ type TermGroups struct {
 }
 
 // Get gets term groups metadata
-func (termGroups *TermGroups) Get() ([]map[string]interface{}, error) {
+func (termGroups *TermGroups) Get() ([]map[string]any, error) {
 	b := termGroups.csomEntry.Clone()
 	b.AddAction(csom.NewQueryWithProps([]string{
 		`<Property Name="Groups" SelectAll="true" />`,
@@ -40,7 +40,7 @@ func (termGroups *TermGroups) GetByID(groupGUID string) *TermGroup {
 }
 
 // Add creates new group
-func (termGroups *TermGroups) Add(name string, guid string) (map[string]interface{}, error) {
+func (termGroups *TermGroups) Add(name string, guid string) (map[string]any, error) {
 	b := termGroups.csomEntry.Clone()
 	b.AddObject(csom.NewObjectMethod("CreateGroup", []string{
 		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, name),
@@ -81,7 +81,7 @@ func (termGroup *TermGroup) Select(props string) *TermGroup {
 }
 
 // Get gets term group metadata
-func (termGroup *TermGroup) Get() (map[string]interface{}, error) {
+func (termGroup *TermGroup) Get() (map[string]any, error) {
 	var props []string
 	for _, prop := range termGroup.selectProps {
 		propertyXML := prop

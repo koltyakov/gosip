@@ -43,7 +43,7 @@ func (utility *Utility) SendEmail(options *EmailProps) error {
 	)
 	client := NewHTTPClient(utility.client)
 
-	properties := map[string]interface{}{}
+	properties := map[string]any{}
 	properties["__metadata"] = map[string]string{"type": "SP.Utilities.EmailProperties"}
 	properties["Subject"] = options.Subject
 	properties["Body"] = options.Body

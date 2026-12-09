@@ -110,7 +110,7 @@ func (changes *Changes) GetCurrentToken() (string, error) {
 func (changes *Changes) GetChanges(changeQuery *ChangeQuery) (*ChangesResp, error) {
 	endpoint := toURL(fmt.Sprintf("%s/GetChanges", changes.endpoint), changes.modifiers)
 	client := NewHTTPClient(changes.client)
-	metadata := map[string]interface{}{}
+	metadata := map[string]any{}
 	if changeQuery != nil {
 		optsRaw, _ := json.Marshal(changeQuery)
 		_ = json.Unmarshal(optsRaw, &metadata)
@@ -127,7 +127,7 @@ func (changes *Changes) GetChanges(changeQuery *ChangeQuery) (*ChangesResp, erro
 			delete(metadata, k)
 		}
 	}
-	query := map[string]interface{}{"query": metadata}
+	query := map[string]any{"query": metadata}
 	body, err := json.Marshal(query)
 	if err != nil {
 		return nil, err

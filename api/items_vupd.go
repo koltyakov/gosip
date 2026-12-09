@@ -41,7 +41,7 @@ func (item *Item) UpdateValidate(formValues map[string]string, options *Validate
 			FieldValue: v,
 		})
 	}
-	payload := map[string]interface{}{"formValues": formValuesArray}
+	payload := map[string]any{"formValues": formValuesArray}
 	if options != nil {
 		payload["bNewDocumentUpdate"] = options.NewDocumentUpdate
 		payload["checkInComment"] = options.CheckInComment

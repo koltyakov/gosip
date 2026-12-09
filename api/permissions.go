@@ -200,10 +200,10 @@ func HasPermissions(basePermissions BasePermissions, permissionsKind int64) bool
 	// if perm >= 0 && perm < 32 {
 	if perm < 32 {
 		num = num << perm
-		return 0 != (low & num)
+		return low&num != 0
 	} else if perm >= 32 && perm < 64 {
 		num = num<<perm - 32
-		return 0 != (high & num)
+		return high&num != 0
 	}
 
 	return false

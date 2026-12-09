@@ -25,7 +25,7 @@ func TestItem(t *testing.T) {
 
 	t.Run("AddSeries", func(t *testing.T) {
 		for i := 1; i < 5; i++ {
-			metadata := make(map[string]interface{})
+			metadata := make(map[string]any)
 			metadata["__metadata"] = map[string]string{"type": entType}
 			metadata["Title"] = fmt.Sprintf("Item %d", i)
 			body, _ := json.Marshal(metadata)
@@ -52,7 +52,7 @@ func TestItem(t *testing.T) {
 	})
 
 	t.Run("Update", func(t *testing.T) {
-		metadata := make(map[string]interface{})
+		metadata := make(map[string]any)
 		metadata["__metadata"] = map[string]string{"type": entType}
 		metadata["Title"] = "Updated Item 1"
 		body, _ := json.Marshal(metadata)
@@ -62,7 +62,7 @@ func TestItem(t *testing.T) {
 	})
 
 	t.Run("UpdateWithoutMetadataType", func(t *testing.T) {
-		metadata := make(map[string]interface{})
+		metadata := make(map[string]any)
 		metadata["Title"] = "Updated Item 2"
 		body, _ := json.Marshal(metadata)
 		if _, err := list.Items().GetByID(2).Update(body); err != nil {

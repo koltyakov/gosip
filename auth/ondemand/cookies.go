@@ -43,10 +43,7 @@ func (cookies *Cookies) isExpired() bool {
 			}
 		}
 	}
-	if len(*cookies) == 0 {
-		return true
-	}
-	return false
+	return len(*cookies) == 0
 }
 
 func (cookies *Cookies) getExpire() int64 {
@@ -70,10 +67,7 @@ func (cookie *Cookie) isExpired() bool {
 	}
 	sec, dec := math.Modf(cookie.Expires)
 	expireTime := time.Unix(int64(sec), int64(dec*(1e9)))
-	if time.Now().Add(time.Minute).Before(expireTime) {
-		return false
-	}
-	return true
+	return !time.Now().Add(time.Minute).Before(expireTime)
 }
 
 func (cookie *Cookie) getExpire() int64 {
@@ -82,8 +76,8 @@ func (cookie *Cookie) getExpire() int64 {
 	return expireTime.Unix()
 }
 
-func (cookie *Cookie) toMap() map[string]interface{} {
-	res := map[string]interface{}{}
+func (cookie *Cookie) toMap() map[string]any {
+	res := map[string]any{}
 	raw, _ := json.Marshal(cookie)
 	_ = json.Unmarshal(raw, &res)
 	return res

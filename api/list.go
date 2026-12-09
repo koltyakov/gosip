@@ -81,15 +81,15 @@ type ListResp []byte
 
 // RenderListDataInfo ...
 type RenderListDataInfo struct {
-	Row                    []map[string]interface{} `json:"Row"`
-	FirstRow               int                      `json:"FirstRow"`
-	FolderPermissions      string                   `json:"FolderPermissions"`
-	LastRow                int                      `json:"LastRow"`
-	RowLimit               int                      `json:"RowLimit"`
-	FilterLink             string                   `json:"FilterLink"`
-	ForceNoHierarchy       string                   `json:"ForceNoHierarchy"`
-	HierarchyHasIndention  string                   `json:"HierarchyHasIndention"`
-	CurrentFolderSpItemURL string                   `json:"CurrentFolderSpItemUrl"`
+	Row                    []map[string]any `json:"Row"`
+	FirstRow               int              `json:"FirstRow"`
+	FolderPermissions      string           `json:"FolderPermissions"`
+	LastRow                int              `json:"LastRow"`
+	RowLimit               int              `json:"RowLimit"`
+	FilterLink             string           `json:"FilterLink"`
+	ForceNoHierarchy       string           `json:"ForceNoHierarchy"`
+	HierarchyHasIndention  string           `json:"HierarchyHasIndention"`
+	CurrentFolderSpItemURL string           `json:"CurrentFolderSpItemUrl"`
 }
 
 // RenderListDataResp - renderListData method response type with helper processor methods

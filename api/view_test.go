@@ -29,7 +29,7 @@ func TestView(t *testing.T) {
 
 	t.Run("SetViewXML", func(t *testing.T) {
 		guid := uuid.New().String()
-		meta := map[string]interface{}{
+		meta := map[string]any{
 			"Title":        guid,
 			"PersonalView": true,
 		}
@@ -49,7 +49,7 @@ func TestView(t *testing.T) {
 
 	t.Run("UpdateDelete", func(t *testing.T) {
 		guid := uuid.New().String()
-		meta := map[string]interface{}{
+		meta := map[string]any{
 			"Title":        guid,
 			"PersonalView": true,
 		}

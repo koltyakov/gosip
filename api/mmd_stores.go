@@ -100,7 +100,7 @@ func (termStore *TermStore) Select(props string) *TermStore {
 }
 
 // Get gets term store metadata
-func (termStore *TermStore) Get() (map[string]interface{}, error) {
+func (termStore *TermStore) Get() (map[string]any, error) {
 	var props []string
 	for _, prop := range termStore.selectProps {
 		propertyXML := prop

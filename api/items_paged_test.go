@@ -28,7 +28,7 @@ func TestItemsPaged(t *testing.T) {
 		for i := 1; i <= 25; i++ {
 			wg.Add(1)
 			go func(i int) {
-				metadata := make(map[string]interface{})
+				metadata := make(map[string]any)
 				metadata["__metadata"] = map[string]string{"type": entType}
 				metadata["Title"] = fmt.Sprintf("Item %d", i)
 				body, _ := json.Marshal(metadata)

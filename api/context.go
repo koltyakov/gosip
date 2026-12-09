@@ -43,7 +43,7 @@ func (context *Context) Get() (*ContextInfo, error) {
 	}
 	data := NormalizeODataItem(resp)
 	ci0 := &struct {
-		GetContextWebInformation map[string]interface{} `json:"GetContextWebInformation"`
+		GetContextWebInformation map[string]any `json:"GetContextWebInformation"`
 	}{}
 	if err := json.Unmarshal(data, &ci0); err != nil {
 		return nil, err

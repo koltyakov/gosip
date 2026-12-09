@@ -8,9 +8,8 @@ tmp/
 debug/
 download/
 
-# Code coverage
-*_coverage.out
-coverage.out
+# Code coverage (`go test -coverprofile`)
+*.out
 coverage.txt
 
 # Binaries for programs and plugins
@@ -20,13 +19,11 @@ coverage.txt
 *.so
 *.dylib
 
-# Test binary, build with `go test -c`
+# Test binary, built with `go test -c`
 *.test
 
-# Output of the go coverage tool, specifically when used with LiteIDE
-*.out
-
-.DS_store
+# Environment and editors
 .env
+.DS_Store
 .vscode/*.log
-.idea
+.idea/

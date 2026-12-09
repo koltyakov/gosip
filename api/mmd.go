@@ -39,7 +39,7 @@ func (taxonomy *Taxonomy) Stores() *TermStores {
 /* Utility methods */
 
 func appendTaxonomyProp(props []string, prop string) []string {
-	for _, p := range strings.SplitN(prop, ",", -1) {
+	for p := range strings.SplitSeq(prop, ",") {
 		p = strings.Trim(p, " ")
 		found := false
 		for _, pp := range props {
@@ -61,7 +61,7 @@ func trimTaxonomyGUID(guid string) string {
 	return guid
 }
 
-func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig, csomBuilder csom.Builder) (map[string]interface{}, error) {
+func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig, csomBuilder csom.Builder) (map[string]any, error) {
 	csomPkg, err := csomBuilder.Compile()
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig,
 		return nil, err
 	}
 
-	var jsomRespArr []interface{}
+	var jsomRespArr []any
 	if err := json.Unmarshal(jsomResp, &jsomRespArr); err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig,
 		return nil, fmt.Errorf("object not found")
 	}
 
-	res, ok := jsomRespArr[len(jsomRespArr)-1].(map[string]interface{})
+	res, ok := jsomRespArr[len(jsomRespArr)-1].(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("can't cast CSOM response, %v+", jsomRespArr[len(jsomRespArr)-1])
 	}
@@ -107,20 +107,20 @@ func csomResponse(httpClient *HTTPClient, siteURL string, config *RequestConfig,
 	return res, nil
 }
 
-func csomRespChildItems(httpClient *HTTPClient, siteURL string, config *RequestConfig, csomBuilder csom.Builder) ([]map[string]interface{}, error) {
+func csomRespChildItems(httpClient *HTTPClient, siteURL string, config *RequestConfig, csomBuilder csom.Builder) ([]map[string]any, error) {
 	data, err := csomResponse(httpClient, siteURL, config, csomBuilder)
 	if err != nil {
 		return nil, err
 	}
 
-	items, ok := data["_Child_Items_"].([]interface{})
+	items, ok := data["_Child_Items_"].([]any)
 	if !ok {
 		return nil, fmt.Errorf("can't get child items")
 	}
 
-	var resItems []map[string]interface{}
+	var resItems []map[string]any
 	for _, item := range items {
-		resItem, ok := item.(map[string]interface{})
+		resItem, ok := item.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("can't get child item")
 		}
@@ -130,25 +130,25 @@ func csomRespChildItems(httpClient *HTTPClient, siteURL string, config *RequestC
 	return resItems, nil
 }
 
-func csomRespChildItemsInProp(httpClient *HTTPClient, siteURL string, config *RequestConfig, csomBuilder csom.Builder, prop string) ([]map[string]interface{}, error) {
+func csomRespChildItemsInProp(httpClient *HTTPClient, siteURL string, config *RequestConfig, csomBuilder csom.Builder, prop string) ([]map[string]any, error) {
 	data, err := csomResponse(httpClient, siteURL, config, csomBuilder)
 	if err != nil {
 		return nil, err
 	}
 
-	propData, ok := data[prop].(map[string]interface{})
+	propData, ok := data[prop].(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("can't get property data")
 	}
 
-	items, ok := propData["_Child_Items_"].([]interface{})
+	items, ok := propData["_Child_Items_"].([]any)
 	if !ok {
 		return nil, fmt.Errorf("can't get child items")
 	}
 
-	var resItems []map[string]interface{}
+	var resItems []map[string]any
 	for _, item := range items {
-		resItem, ok := item.(map[string]interface{})
+		resItem, ok := item.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("can't get child item")
 		}

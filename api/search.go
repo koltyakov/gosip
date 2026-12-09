@@ -101,18 +101,18 @@ type SearchResults struct {
 	Properties            []*TypedKeyValue         `json:"Properties"`
 	SecondaryQueryResults []*ResultTableCollection `json:"SecondaryQueryResults"`
 	SpellingSuggestion    string                   `json:"SpellingSuggestion"`
-	TriggeredRules        []interface{}            `json:"TriggeredRules"`
+	TriggeredRules        []any                    `json:"TriggeredRules"`
 }
 
 // ResultTableCollection - search results table collection type
 type ResultTableCollection struct {
-	QueryErrors        map[string]interface{} `json:"QueryErrors"`
-	QueryID            string                 `json:"QueryId"`
-	QueryRuleID        string                 `json:"QueryRuleId"`
-	CustomResults      *ResultTable           `json:"CustomResults"`
-	RefinementResults  *ResultTable           `json:"RefinementResults"`
-	RelevantResults    *ResultTable           `json:"RelevantResults"`
-	SpecialTermResults *ResultTable           `json:"SpecialTermResults"`
+	QueryErrors        map[string]any `json:"QueryErrors"`
+	QueryID            string         `json:"QueryId"`
+	QueryRuleID        string         `json:"QueryRuleId"`
+	CustomResults      *ResultTable   `json:"CustomResults"`
+	RefinementResults  *ResultTable   `json:"RefinementResults"`
+	RelevantResults    *ResultTable   `json:"RelevantResults"`
+	SpecialTermResults *ResultTable   `json:"SpecialTermResults"`
 }
 
 // ResultTable - search result table type
@@ -157,11 +157,11 @@ func (search *Search) PostQuery(query *SearchQuery) (SearchResp, error) {
 	endpoint := fmt.Sprintf("%s/PostQuery", search.endpoint)
 	client := NewHTTPClient(search.client)
 
-	request := map[string]interface{}{}
+	request := map[string]any{}
 	queryBytes, _ := json.Marshal(query)
 	_ = json.Unmarshal(queryBytes, &request)
 
-	request["__metadata"] = map[string]interface{}{"type": "Microsoft.Office.Server.Search.REST.SearchRequest"}
+	request["__metadata"] = map[string]any{"type": "Microsoft.Office.Server.Search.REST.SearchRequest"}
 
 	for key, val := range request {
 		if val == nil {
@@ -169,7 +169,7 @@ func (search *Search) PostQuery(query *SearchQuery) (SearchResp, error) {
 		} else {
 			switch kind := reflect.TypeOf(val).Kind().String(); kind {
 			case "slice":
-				request[key] = map[string]interface{}{
+				request[key] = map[string]any{
 					"results": val,
 				}
 			case "int":

@@ -120,7 +120,7 @@ func TestModifiers(t *testing.T) {
 			}
 
 			m := reflect.ValueOf(obj).Elem().FieldByName("modifiers")
-			if !(m.IsValid() && !m.IsNil() && m.Elem().FieldByName("mods").Len() == len(mods)) {
+			if !m.IsValid() || m.IsNil() || m.Elem().FieldByName("mods").Len() != len(mods) {
 				t.Error("wrong number of modifiers")
 			}
 		})
@@ -133,8 +133,8 @@ func TestModifiers(t *testing.T) {
 
 }
 
-func getAllConstructors(spClient *gosip.SPClient) map[string]interface{} {
-	apiConstructors := map[string]interface{}{
+func getAllConstructors(spClient *gosip.SPClient) map[string]any {
+	apiConstructors := map[string]any{
 		"SP":               NewSP(spClient),
 		"Web":              NewWeb(spClient, "", nil),
 		"Webs":             NewWebs(spClient, "", nil),
@@ -191,7 +191,7 @@ func getAstConstructors() []string {
 	pkgPath := path.Dir(filename)
 
 	set := token.NewFileSet()
-	packs, err := parser.ParseDir(set, pkgPath, nil, 0)
+	packs, err := parser.ParseDir(set, pkgPath, nil, 0) //nolint:staticcheck // SA1019: build tags are irrelevant for this test
 	if err != nil {
 		fmt.Println("Failed to parse package:", err)
 		os.Exit(1)

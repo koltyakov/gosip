@@ -222,13 +222,7 @@ func TestRetry(t *testing.T) {
 
 		beforeReq := time.Now()
 
-		go func() {
-			// nolint:gosimple
-			select {
-			case <-time.After(900 * time.Millisecond):
-				cancel()
-			}
-		}()
+		time.AfterFunc(900*time.Millisecond, cancel)
 
 		_, _ = client.Execute(req) // should be canceled with a context after 900 milliseconds
 

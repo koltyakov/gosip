@@ -14,7 +14,7 @@ func TestItems(t *testing.T) {
 	checkClient(t)
 
 	web := NewSP(spClient).Web()
-	newListTitle := strings.Replace(uuid.New().String(), "-", "", -1)
+	newListTitle := strings.ReplaceAll(uuid.New().String(), "-", "")
 	if _, err := web.Lists().Add(newListTitle, nil); err != nil {
 		t.Error(err)
 	}
@@ -44,7 +44,7 @@ func TestItems(t *testing.T) {
 
 	t.Run("AddSeries", func(t *testing.T) {
 		for i := 1; i < 10; i++ {
-			metadata := make(map[string]interface{})
+			metadata := make(map[string]any)
 			metadata["__metadata"] = map[string]string{"type": entType}
 			metadata["Title"] = fmt.Sprintf("Item %d", i)
 			body, _ := json.Marshal(metadata)

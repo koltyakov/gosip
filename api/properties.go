@@ -51,7 +51,7 @@ func (properties *Properties) Get() (PropsResp, error) {
 // GetProps gets specific props values
 func (properties *Properties) GetProps(props []string) (map[string]string, error) {
 	for indx, prop := range props {
-		key := strings.Replace(strings.Replace(prop, "_x005f_", "_", -1), "_", "_x005f_", -1)
+		key := strings.ReplaceAll(strings.ReplaceAll(prop, "_x005f_", "_"), "_", "_x005f_")
 		props[indx] = key
 	}
 	scoped := NewProperties(properties.client, properties.endpoint, properties.config, properties.entity)
@@ -75,7 +75,7 @@ func (properties *Properties) GetProps(props []string) (map[string]string, error
 				if p == key {
 					resProps[key] = val
 				}
-				p = strings.Replace(p, "_x005f_", "_", -1)
+				p = strings.ReplaceAll(p, "_x005f_", "_")
 				if p == key {
 					resProps[key] = val
 				}
@@ -247,12 +247,12 @@ func printNoScriptWarning(endpoint string, err error) {
 // Data : to get typed data
 func (propsResp *PropsResp) Data() map[string]string {
 	data := NormalizeODataItem(*propsResp)
-	resAll := map[string]interface{}{}
+	resAll := map[string]any{}
 	_ = json.Unmarshal(data, &resAll)
 	res := map[string]string{}
 	for key, val := range resAll {
 		if reflect.TypeOf(val).String() == "string" {
-			key = strings.Replace(key, "_x005f_", "_", -1)
+			key = strings.ReplaceAll(key, "_x005f_", "_")
 			res[key] = val.(string)
 		}
 	}

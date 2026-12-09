@@ -56,7 +56,7 @@ func TestLists(t *testing.T) {
 
 	t.Run("GetListByURI", func(t *testing.T) {
 		listURI := getRelativeURL(spClient.AuthCnfg.GetSiteURL()) +
-			"/Lists/" + strings.Replace(newListTitle, "-", "", -1)
+			"/Lists/" + strings.ReplaceAll(newListTitle, "-", "")
 		if _, err := web.GetList(listURI).Get(); err != nil {
 			t.Error(err)
 		}
@@ -78,7 +78,7 @@ func TestLists(t *testing.T) {
 	})
 
 	t.Run("CreateFieldAsXML", func(t *testing.T) {
-		title := strings.Replace(uuid.New().String(), "-", "", -1)
+		title := strings.ReplaceAll(uuid.New().String(), "-", "")
 		schemaXML := `<Field Type="Text" DisplayName="` + title + `" MaxLength="255" Name="` + title + `" Title="` + title + `"></Field>`
 		if _, err := web.Lists().GetByTitle(newListTitle).Fields().CreateFieldAsXML(schemaXML, 12); err != nil {
 			t.Error(err)

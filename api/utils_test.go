@@ -210,7 +210,7 @@ func TestUtils(t *testing.T) {
 		raw := []byte(`{"test1":{"results":[1,2,3]},"test2":{"other":[1,2,3]}}`)
 		expected := []byte(`{"test1":[1,2,3],"test2":{"other":[1,2,3]}}`)
 
-		rawMap := map[string]interface{}{}
+		rawMap := map[string]any{}
 		_ = json.Unmarshal(raw, &rawMap)
 		resMap := normalizeMultiLookupsMap(rawMap)
 
@@ -239,7 +239,7 @@ func TestUtils(t *testing.T) {
 			}
 		}`)
 
-		rawMap := map[string]interface{}{}
+		rawMap := map[string]any{}
 		_ = json.Unmarshal(raw, &rawMap)
 		resMap := normalizeMultiLookupsMap(rawMap)
 

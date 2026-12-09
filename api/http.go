@@ -199,7 +199,7 @@ func (client *HTTPClient) ProcessQuery(endpoint string, body io.Reader, conf *Re
 	// https://stackoverflow.com/questions/31398044/got-error-invalid-character-ï-looking-for-beginning-of-value-from-json-unmar
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // removing BOM
 
-	var arrRes []interface{}
+	var arrRes []any
 	if err := json.Unmarshal(data, &arrRes); err != nil {
 		return data, err
 	}

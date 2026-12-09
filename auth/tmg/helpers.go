@@ -41,7 +41,7 @@ func GetAuth(c *AuthCnfg) (string, int64, error) {
 	params := url.Values{}
 
 	querystr := strings.Replace(redirect.RawQuery, "GetLogon?", "", 1)
-	for _, part := range strings.Split(querystr, "&") {
+	for part := range strings.SplitSeq(querystr, "&") {
 		p := strings.Split(part, "=")
 		if len(p) == 2 {
 			params.Set(p[0], p[1])

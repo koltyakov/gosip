@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -180,9 +181,7 @@ func (folder *Folder) ContextInfo() (*ContextInfo, error) {
 // mode: modern (SP 2016 and newer), legacy (SP 2013)
 func ensureFolder(web *Web, serverRelativeURL string, currentRelativeURL string, mode string) ([]byte, error) {
 	headers := map[string]string{}
-	for key, val := range getConfHeaders(web.config) {
-		headers[key] = val
-	}
+	maps.Copy(headers, getConfHeaders(web.config))
 	headers["X-Gosip-NoRetry"] = "true"
 	headers["X-Gosip-NoHooks"] = "true"
 	conf := &RequestConfig{

@@ -69,7 +69,7 @@ func GetAuth(c *AuthCnfg) (string, int64, error) {
 	type fbaResponse struct {
 		ErrorCode      string        `xml:"Body>LoginResponse>LoginResult>ErrorCode"`
 		CookieName     string        `xml:"Body>LoginResponse>LoginResult>CookieName"`
-		TimeoutSeconds time.Duration `xml:"Body>LoginResponse>LoginResult>TimeoutSeconds"`
+		TimeoutSeconds time.Duration `xml:"Body>LoginResponse>LoginResult>TimeoutSeconds"` //nolint:staticcheck // ST1011: mirrors the SOAP field name
 	}
 	result := &fbaResponse{}
 	if err := xml.Unmarshal(res, &result); err != nil {

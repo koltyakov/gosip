@@ -11,7 +11,7 @@ func TestItemsVAdd(t *testing.T) {
 	checkClient(t)
 
 	web := NewSP(spClient).Web()
-	newListTitle := strings.Replace(uuid.New().String(), "-", "", -1)
+	newListTitle := strings.ReplaceAll(uuid.New().String(), "-", "")
 	if _, err := web.Lists().Add(newListTitle, nil); err != nil {
 		t.Error(err)
 	}

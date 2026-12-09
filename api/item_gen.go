@@ -32,9 +32,9 @@ func (itemResp *ItemResp) Normalized() []byte {
 }
 
 // ToMap unmarshals response to generic map
-func (itemResp *ItemResp) ToMap() map[string]interface{} {
+func (itemResp *ItemResp) ToMap() map[string]any {
 	data := NormalizeODataItem(*itemResp)
-	var res map[string]interface{}
+	var res map[string]any
 	_ = json.Unmarshal(data, &res)
 	return res
 }

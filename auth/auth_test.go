@@ -45,7 +45,7 @@ func TestAuthFileResolver(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	defer os.Remove(file.Name())
+	defer func() { _ = os.Remove(file.Name()) }()
 
 	// Write auth config to the file
 	_, err = file.Write([]byte(`{

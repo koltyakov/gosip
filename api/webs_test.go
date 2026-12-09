@@ -72,7 +72,7 @@ func TestWebs(t *testing.T) {
 	})
 
 	t.Run("CreateFieldAsXML", func(t *testing.T) {
-		title := strings.Replace(uuid.New().String(), "-", "", -1)
+		title := strings.ReplaceAll(uuid.New().String(), "-", "")
 		schemaXML := `<Field Type="Text" DisplayName="` + title + `" MaxLength="255" Name="` + title + `" Title="` + title + `"></Field>`
 		if _, err := sp.Web().Fields().CreateFieldAsXML(schemaXML, 0); err != nil {
 			t.Fatal(err)

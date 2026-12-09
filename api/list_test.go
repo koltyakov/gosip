@@ -12,7 +12,7 @@ func TestList(t *testing.T) {
 	checkClient(t)
 
 	web := NewSP(spClient).Web()
-	listTitle := strings.Replace(uuid.New().String(), "-", "", -1)
+	listTitle := strings.ReplaceAll(uuid.New().String(), "-", "")
 	listInfo, err := web.Lists().Add(listTitle, nil)
 	if err != nil {
 		t.Fatal(err)

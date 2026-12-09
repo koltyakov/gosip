@@ -180,7 +180,7 @@ func (profiles *Profiles) SetSingleValueProfileProperty(loginName string, proper
 func (profiles *Profiles) SetMultiValuedProfileProperty(loginName string, property string, values []string) error {
 	client := NewHTTPClient(profiles.client)
 	endpoint := profiles.endpoint + "/SetMultiValuedProfileProperty"
-	prop := map[string]interface{}{}
+	prop := map[string]any{}
 	prop["accountName"] = loginName
 	prop["propertyName"] = property
 	prop["propertyValues"] = values

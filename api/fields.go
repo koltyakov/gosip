@@ -58,7 +58,7 @@ func (fields *Fields) Add(body []byte) (FieldResp, error) {
 // is only relevant for adding fields in list instances
 func (fields *Fields) CreateFieldAsXML(schemaXML string, options int) (FieldResp, error) {
 	endpoint := fmt.Sprintf("%s/CreateFieldAsXml", fields.endpoint)
-	info := map[string]map[string]interface{}{
+	info := map[string]map[string]any{
 		"parameters": {
 			"__metadata": &map[string]string{
 				"type": "SP.XmlSchemaFieldCreationInformation",

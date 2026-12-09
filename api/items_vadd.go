@@ -43,14 +43,14 @@ func (items *Items) AddValidate(formValues map[string]string, options *ValidateA
 			FieldValue: v,
 		})
 	}
-	payload := map[string]interface{}{"formValues": formValuesArray}
+	payload := map[string]any{"formValues": formValuesArray}
 	if options != nil {
 		payload["bNewDocumentUpdate"] = options.NewDocumentUpdate
 		payload["checkInComment"] = options.CheckInComment
 		if options.DecodedPath != "" {
-			payload["listItemCreateInfo"] = map[string]interface{}{
+			payload["listItemCreateInfo"] = map[string]any{
 				"__metadata": map[string]string{"type": "SP.ListItemCreationInformationUsingPath"},
-				"FolderPath": map[string]interface{}{
+				"FolderPath": map[string]any{
 					"__metadata": map[string]string{"type": "SP.ResourcePath"},
 					"DecodedUrl": checkGetRelativeURL(options.DecodedPath, items.endpoint),
 				},

@@ -1,5 +1,11 @@
-install:
+.PHONY: install update test-auth test-utils test-api test-api-p format lint generate coverage auth-precover
+
+# Upgrades all dependencies to their latest minor/patch versions
+update:
 	go get -u ./... && go mod tidy
+
+# Deprecated alias for `update`, kept for existing workflows
+install: update
 
 test-auth:
 	mkdir -p tmp
@@ -28,7 +34,7 @@ lint:
 generate:
 	go install ./cmd/ggen/...
 	go generate ./api/...
-	make format
+	$(MAKE) format
 
 coverage:
 	SPAUTH_ENVCODE=spo SPAPI_HEAVY_TESTS=true go test ./... -count=1 -coverprofile=coverage.out

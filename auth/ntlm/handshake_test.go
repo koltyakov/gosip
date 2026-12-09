@@ -54,8 +54,8 @@ func (f *fakeNTLMServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.HasPrefix(auth, "NTLM ") {
-		msg, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(auth, "NTLM "))
+	if after, ok := strings.CutPrefix(auth, "NTLM "); ok {
+		msg, err := base64.StdEncoding.DecodeString(after)
 		if err != nil || len(msg) < 12 {
 			f.unauthorized(w, f.offer)
 			return

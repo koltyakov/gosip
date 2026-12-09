@@ -120,7 +120,7 @@ func (b *builder) Compile() (string, error) {
 			<ObjectPaths>` + objects + `</ObjectPaths>
 		</Request>
 	`)
-	csomPkg = strings.Replace(csomPkg, "<Parameters></Parameters>", "<Parameters />", -1)
+	csomPkg = strings.ReplaceAll(csomPkg, "<Parameters></Parameters>", "<Parameters />")
 	if len(errors) > 0 {
 		errStr := ""
 		for i, e := range errors {
@@ -170,7 +170,7 @@ func (b *builder) nextActionID() int {
 // trimMultiline trims multiline package
 func trimMultiline(multi string) string {
 	res := ""
-	for _, line := range strings.Split(multi, "\n") {
+	for line := range strings.SplitSeq(multi, "\n") {
 		res += strings.Trim(line, "\t")
 	}
 	return res

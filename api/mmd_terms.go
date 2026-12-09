@@ -30,7 +30,7 @@ func (terms *Terms) Select(props string) *Terms {
 }
 
 // Get gets child terms
-func (terms *Terms) Get() ([]map[string]interface{}, error) {
+func (terms *Terms) Get() ([]map[string]any, error) {
 	b := terms.csomEntry.Clone()
 	b.AddAction(csom.NewQueryWithProps([]string{
 		`<Property Name="Terms" SelectAll="true" />`,
@@ -52,7 +52,7 @@ func (terms *Terms) GetByID(termGUID string) *Term {
 }
 
 // Add creates new term
-func (terms *Terms) Add(name string, guid string, lcid int) (map[string]interface{}, error) {
+func (terms *Terms) Add(name string, guid string, lcid int) (map[string]any, error) {
 	b := terms.csomBuilderEntry().Clone()
 	b.AddObject(csom.NewObjectMethod("CreateTerm", []string{
 		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, name),
@@ -94,7 +94,7 @@ func (term *Term) Select(props string) *Term {
 }
 
 // Get gets term metadata
-func (term *Term) Get() (map[string]interface{}, error) {
+func (term *Term) Get() (map[string]any, error) {
 	var props []string
 	for _, prop := range term.selectProps {
 		propertyXML := prop
@@ -111,7 +111,7 @@ func (term *Term) Get() (map[string]interface{}, error) {
 }
 
 // Update sets term's properties
-func (term *Term) Update(properties map[string]interface{}) (map[string]interface{}, error) {
+func (term *Term) Update(properties map[string]any) (map[string]any, error) {
 	b := term.csomBuilderEntry().Clone()
 	objects := b.GetObjects() // get parent from all objects
 	termObject := objects[len(objects)-1]

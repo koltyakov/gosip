@@ -66,9 +66,9 @@ func (lists *Lists) GetByID(listGUID string) *List {
 // Add creates new list on this web with a provided `title`.
 // Along with title additional metadata can be provided in optional `metadata` string map object.
 // `metadata` props should correspond to `SP.List` API type. Some props have defaults as BaseTemplate (100), AllowContentTypes (false), etc.
-func (lists *Lists) Add(title string, metadata map[string]interface{}) (ListResp, error) {
+func (lists *Lists) Add(title string, metadata map[string]any) (ListResp, error) {
 	if metadata == nil {
-		metadata = make(map[string]interface{})
+		metadata = make(map[string]any)
 	}
 
 	metadata["__metadata"] = map[string]string{"type": "SP.List"}
@@ -102,13 +102,13 @@ func (lists *Lists) Add(title string, metadata map[string]interface{}) (ListResp
 // `url` stands for a system friendly URI (e.g. `custom-list`) while `title` is a human friendly name (e.g. `Custom List`).
 // Along with uri and title additional metadata can be provided in optional `metadata` string map object.
 // `metadata` props should correspond to `SP.List` API type. Some props have defaults as BaseTemplate (100), AllowContentTypes (false), etc.
-func (lists *Lists) AddWithURI(title string, uri string, metadata map[string]interface{}) ([]byte, error) {
+func (lists *Lists) AddWithURI(title string, uri string, metadata map[string]any) ([]byte, error) {
 	data, err := lists.Conf(HeadersPresets.Verbose).Add(uri, metadata)
 	if err != nil {
 		return nil, err
 	}
 
-	metadata = make(map[string]interface{})
+	metadata = make(map[string]any)
 	metadata["__metadata"] = map[string]string{"type": "SP.List"}
 	metadata["Title"] = title
 	body, _ := json.Marshal(metadata)

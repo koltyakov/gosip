@@ -373,7 +373,7 @@ func TestTaxonomyTerms(t *testing.T) {
 
 		t.Run("Update", func(t *testing.T) {
 			updateTermName := newTermName + " (updated)"
-			props := map[string]interface{}{"Name": updateTermName}
+			props := map[string]any{"Name": updateTermName}
 			term := taxonomy.Stores().Default().Terms().GetByID(newTermGUID)
 			termAfterUpdate, err := term.Update(props)
 			if err != nil {

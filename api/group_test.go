@@ -46,7 +46,7 @@ func TestGroup(t *testing.T) {
 	})
 
 	t.Run("Update", func(t *testing.T) {
-		metadata := make(map[string]interface{})
+		metadata := make(map[string]any)
 		metadata["__metadata"] = map[string]string{
 			"type": "SP.Group",
 		}

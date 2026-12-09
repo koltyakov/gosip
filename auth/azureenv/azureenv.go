@@ -134,7 +134,7 @@ func (c *AuthCnfg) newAuthorizerWithEnvVars(
 		if curVal, ok := os.LookupEnv(key); ok {
 			curEnvVars[key] = curVal
 		}
-		os.Setenv(key, val)
+		_ = os.Setenv(key, val)
 	}
 
 	// Get authorizer
@@ -144,9 +144,9 @@ func (c *AuthCnfg) newAuthorizerWithEnvVars(
 	for key := range c.Env {
 		prevVal, ok := curEnvVars[key]
 		if ok {
-			os.Setenv(key, prevVal)
+			_ = os.Setenv(key, prevVal)
 		} else {
-			os.Unsetenv(key)
+			_ = os.Unsetenv(key)
 		}
 	}
 

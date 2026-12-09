@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"reflect"
 	"strings"
@@ -12,7 +13,7 @@ import (
 // TrimMultiline trims multiline string converting to a single line friendly for payloads
 func TrimMultiline(multi string) string {
 	res := ""
-	for _, line := range strings.Split(multi, "\n") {
+	for line := range strings.SplitSeq(multi, "\n") {
 		res += strings.Trim(line, "\t")
 	}
 	return res
@@ -21,7 +22,7 @@ func TrimMultiline(multi string) string {
 // NormalizeODataItem parses OData resp taking care of OData mode
 func NormalizeODataItem(payload []byte) []byte {
 	v := &struct {
-		D map[string]interface{} `json:"d"`
+		D map[string]any `json:"d"`
 	}{}
 	if err := json.Unmarshal(payload, &v); err != nil {
 		return payload
@@ -37,9 +38,9 @@ func NormalizeODataItem(payload []byte) []byte {
 // NormalizeODataCollection parses OData resp taking care of OData mode
 func NormalizeODataCollection(payload []byte) ([]byte, string) {
 	bb, nextURL := normalizeODataCollection(payload)
-	var mapRes []map[string]interface{}
+	var mapRes []map[string]any
 	for _, b := range bb {
-		mapItem := map[string]interface{}{}
+		mapItem := map[string]any{}
 		if err := json.Unmarshal(b, &mapItem); err == nil {
 			mapRes = append(mapRes, normalizeMultiLookupsMap(mapItem))
 		}
@@ -72,9 +73,9 @@ func ExtractEntityURI(payload []byte) string {
 
 // EscapePathURI escapes URI path for GetFile and GetFolder methods
 func EscapePathURI(s string) string {
-	s = strings.Replace(s, "'", "''", -1)
-	s = strings.Replace(s, "%", "%25", -1)
-	s = strings.Replace(s, "#", "%23", -1)
+	s = strings.ReplaceAll(s, "'", "''")
+	s = strings.ReplaceAll(s, "%", "%25")
+	s = strings.ReplaceAll(s, "#", "%23")
 	return s
 }
 
@@ -97,9 +98,7 @@ func patchConfigHeaders(config *RequestConfig, headers map[string]string) *Reque
 	if conf.Headers == nil {
 		conf.Headers = map[string]string{}
 	}
-	for k, v := range headers {
-		conf.Headers[k] = v
-	}
+	maps.Copy(conf.Headers, headers)
 	return conf
 }
 
@@ -164,7 +163,7 @@ func patchMetadataType(payload []byte, oDataType string) []byte {
 	if containsMetadataType(payload) {
 		return payload
 	}
-	metadata := map[string]interface{}{}
+	metadata := map[string]any{}
 	if err := json.Unmarshal(payload, &metadata); err != nil {
 		return payload
 	}
@@ -189,14 +188,14 @@ func normalizeODataCollection(payload []byte) ([][]byte, string) {
 	r := &struct {
 		// Verbose OData structure
 		D struct {
-			Results []map[string]interface{} `json:"results"`
-			NextURL string                   `json:"__next"`
+			Results []map[string]any `json:"results"`
+			NextURL string           `json:"__next"`
 		} `json:"d"`
 		// Minimalmatadata/Nometadata OData structure
-		Results []map[string]interface{} `json:"value"`
-		NextURL string                   `json:"odata.nextLink"`
+		Results []map[string]any `json:"value"`
+		NextURL string           `json:"odata.nextLink"`
 	}{}
-	mapRes := make([]map[string]interface{}, 0)
+	mapRes := make([]map[string]any, 0)
 	nextURL := ""
 	if err := json.Unmarshal(payload, &r); err == nil {
 		mapRes = r.Results
@@ -243,7 +242,7 @@ func getODataCollectionNextPageURL(payload []byte) string {
 
 // normalizeMultiLookups normalizes verbose results for multi-lookup
 func normalizeMultiLookups(payload []byte) []byte {
-	item := map[string]interface{}{}
+	item := map[string]any{}
 	if err := json.Unmarshal(payload, &item); err != nil {
 		return payload
 	}
@@ -256,21 +255,21 @@ func normalizeMultiLookups(payload []byte) []byte {
 }
 
 // normalizeMultiLookupsMap normalizes verbose results for multi-lookup
-func normalizeMultiLookupsMap(item map[string]interface{}) map[string]interface{} {
+func normalizeMultiLookupsMap(item map[string]any) map[string]any {
 	for key, val := range item {
 		if val != nil && reflect.TypeOf(val).Kind().String() == "map" {
-			results := val.(map[string]interface{})["results"]
+			results := val.(map[string]any)["results"]
 			if results != nil {
 				item[key] = results
 			}
 			// Recursive props normalization
 			if item[key] != nil && reflect.TypeOf(item[key]).Kind().String() == "map" {
-				item[key] = normalizeMultiLookupsMap(item[key].(map[string]interface{}))
+				item[key] = normalizeMultiLookupsMap(item[key].(map[string]any))
 			}
 			if item[key] != nil && reflect.TypeOf(item[key]).Kind().String() == "slice" {
-				for i, s := range item[key].([]interface{}) {
+				for i, s := range item[key].([]any) {
 					if s != nil && reflect.TypeOf(s).Kind().String() == "map" {
-						item[key].([]interface{})[i] = normalizeMultiLookupsMap(s.(map[string]interface{}))
+						item[key].([]any)[i] = normalizeMultiLookupsMap(s.(map[string]any))
 					}
 				}
 			}
@@ -281,7 +280,7 @@ func normalizeMultiLookupsMap(item map[string]interface{}) map[string]interface{
 
 // fixDateInResponse fixes incorrect date responses for a provided fields
 func fixDatesInResponse(data []byte, dateFields []string) []byte {
-	metadata := map[string]interface{}{}
+	metadata := map[string]any{}
 	if err := json.Unmarshal(data, &metadata); err != nil {
 		return data
 	}

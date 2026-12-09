@@ -24,7 +24,7 @@ func encrypt(decoded string, key []byte) (string, error) {
 	if _, err = io.ReadFull(rand.Reader, iv); err != nil {
 		return decoded, err
 	}
-	stream := cipher.NewCFBEncrypter(block, iv)
+	stream := cipher.NewCFBEncrypter(block, iv) //nolint:staticcheck // SA1019: CFB kept for compatibility with existing encrypted secrets
 	stream.XORKeyStream(cipherText[aes.BlockSize:], plainText)
 	encoded := base64.URLEncoding.EncodeToString(cipherText)
 	return encoded, nil
@@ -46,7 +46,7 @@ func decrypt(encoded string, key []byte) (string, error) {
 	}
 	iv := cipherText[:aes.BlockSize]
 	cipherText = cipherText[aes.BlockSize:]
-	stream := cipher.NewCFBDecrypter(block, iv)
+	stream := cipher.NewCFBDecrypter(block, iv) //nolint:staticcheck // SA1019: CFB kept for compatibility with existing encrypted secrets
 	stream.XORKeyStream(cipherText, cipherText)
 	decoded := string(cipherText)
 

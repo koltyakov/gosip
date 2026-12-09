@@ -90,7 +90,7 @@ func (subscriptions *Subscriptions) GetByID(subscriptionID string) *Subscription
 // Add adds/updates new subscription to a list
 func (subscriptions *Subscriptions) Add(notificationURL string, expiration time.Time, clientState string) (*SubscriptionInfo, error) {
 	client := NewHTTPClient(subscriptions.client)
-	payload := map[string]interface{}{
+	payload := map[string]any{
 		"notificationUrl":    notificationURL,
 		"expirationDateTime": expiration,
 		"resource":           getPriorEndpoint(subscriptions.endpoint, "/subscriptions"),
@@ -133,7 +133,7 @@ func (subscription *Subscription) Delete() error {
 }
 
 // Update updates a subscription
-func (subscription *Subscription) Update(metadata map[string]interface{}) (*SubscriptionInfo, error) {
+func (subscription *Subscription) Update(metadata map[string]any) (*SubscriptionInfo, error) {
 	client := NewHTTPClient(subscription.client)
 	body, err := json.Marshal(metadata)
 	if err != nil {
@@ -150,21 +150,21 @@ func (subscription *Subscription) Update(metadata map[string]interface{}) (*Subs
 
 // SetExpiration sets new expiration datetime
 func (subscription *Subscription) SetExpiration(expiration time.Time) (*SubscriptionInfo, error) {
-	return subscription.Update(map[string]interface{}{
+	return subscription.Update(map[string]any{
 		"expirationDateTime": expiration,
 	})
 }
 
 // SetNotificationURL sets new notification URL state
 func (subscription *Subscription) SetNotificationURL(notificationURL string) (*SubscriptionInfo, error) {
-	return subscription.Update(map[string]interface{}{
+	return subscription.Update(map[string]any{
 		"notificationUrl": notificationURL,
 	})
 }
 
 // SetClientState sets new client state
 func (subscription *Subscription) SetClientState(clientState string) (*SubscriptionInfo, error) {
-	return subscription.Update(map[string]interface{}{
+	return subscription.Update(map[string]any{
 		"clientState": clientState,
 	})
 }

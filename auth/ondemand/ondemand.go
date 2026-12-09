@@ -6,7 +6,6 @@ package ondemand
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -138,7 +137,7 @@ func (c *AuthCnfg) cacheCookieToDisk(cookies *Cookies) error {
 	if err != nil {
 		return err
 	}
-	cookieCacheE, _ := crypter.Encode(fmt.Sprintf("%s", cookieCache))
+	cookieCacheE, _ := crypter.Encode(string(cookieCache))
 	cookieCache = []byte(cookieCacheE)
 
 	_ = os.MkdirAll(tmpDir, os.ModePerm)
@@ -156,7 +155,7 @@ func (c *AuthCnfg) getCookieDiskCache() (*Cookies, error) {
 	if err != nil {
 		return nil, err
 	}
-	cookieCacheD, _ := crypter.Decode(fmt.Sprintf("%s", cookieCache))
+	cookieCacheD, _ := crypter.Decode(string(cookieCache))
 	cookieCache = []byte(cookieCacheD)
 
 	cookies := &Cookies{}

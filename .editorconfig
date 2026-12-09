@@ -1,23 +1,22 @@
-# EditorConfig helps developers define and maintain consistent
-# coding styles between different editors and IDEs
-# editorconfig.org
-
+# https://editorconfig.org
 root = true
 
 [*]
-
-# change these settings to your own preference
 indent_style = space
 indent_size = 2
-
-# we recommend you to keep these unchanged
 end_of_line = lf
 charset = utf-8
 trim_trailing_whitespace = true
 insert_final_newline = true
 
+# gofmt owns Go formatting; tabs keep editors consistent with it
 [*.go]
 indent_style = tab
 
+# Make requires tab-indented recipes
+[Makefile]
+indent_style = tab
+
+# Trailing double spaces are meaningful line breaks in Markdown
 [*.md]
 trim_trailing_whitespace = false

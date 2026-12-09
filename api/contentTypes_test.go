@@ -62,7 +62,7 @@ func TestContentTypes(t *testing.T) {
 	t.Run("CreateUsingID", func(t *testing.T) {
 		guid := uuid.New().String()
 		newCTID, err := web.ContentTypes().Create(&ContentTypeCreationInfo{
-			ID:    "0x0100" + strings.ToUpper(strings.Replace(guid, "-", "", -1)),
+			ID:    "0x0100" + strings.ToUpper(strings.ReplaceAll(guid, "-", "")),
 			Name:  guid,
 			Group: "Test",
 		})

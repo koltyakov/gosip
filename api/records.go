@@ -30,7 +30,7 @@ func (records *Records) IsRecord() (bool, error) {
 	// 	return false, err
 	// }
 
-	// arrRes := []interface{}{}
+	// arrRes := []any{}
 	// if err := json.Unmarshal(jsomResp, &arrRes); err != nil {
 	// 	return false, err
 	// }

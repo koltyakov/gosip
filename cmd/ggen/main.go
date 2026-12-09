@@ -216,9 +216,9 @@ func helpersGen(c *apiGenCnfg) string {
 			case "ToMap":
 				code += `
 					// ToMap unmarshals response to generic map
-					func (` + ent + `Resp *` + Ent + `Resp) ToMap() []map[string]interface{} {
+					func (` + ent + `Resp *` + Ent + `Resp) ToMap() []map[string]any {
 						data, _ := NormalizeODataCollection(*` + ent + `Resp)
-						var res []map[string]interface{}
+						var res []map[string]any
 						_ = json.Unmarshal(data, &res)
 						return res
 					}
@@ -249,9 +249,9 @@ func helpersGen(c *apiGenCnfg) string {
 			case "ToMap":
 				code += `
 					// ToMap unmarshals response to generic map
-					func (` + ent + `Resp *` + Ent + `Resp) ToMap() map[string]interface{} {
+					func (` + ent + `Resp *` + Ent + `Resp) ToMap() map[string]any {
 						data := NormalizeODataItem(*` + ent + `Resp)
-						var res map[string]interface{}
+						var res map[string]any
 						_ = json.Unmarshal(data, &res)
 						return res
 					}

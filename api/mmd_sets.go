@@ -23,7 +23,7 @@ func (termSets *TermSets) csomBuilderEntry() csom.Builder {
 }
 
 // Get gets term sets metadata
-func (termSets *TermSets) Get() ([]map[string]interface{}, error) {
+func (termSets *TermSets) Get() ([]map[string]any, error) {
 	b := termSets.csomBuilderEntry().Clone()
 	b.AddAction(csom.NewQueryWithProps([]string{
 		`<Property Name="TermSets" SelectAll="true" />`,
@@ -47,7 +47,7 @@ func (termSets *TermSets) GetByID(setGUID string) *TermSet {
 }
 
 // GetByName gets term sets by a name and LCID, searches within term store
-func (termSets *TermSets) GetByName(termSetName string, lcid int) ([]map[string]interface{}, error) {
+func (termSets *TermSets) GetByName(termSetName string, lcid int) ([]map[string]any, error) {
 	b := csom.NewBuilder()
 	objs := termSets.csomBuilderEntry().GetObjects()
 
@@ -66,7 +66,7 @@ func (termSets *TermSets) GetByName(termSetName string, lcid int) ([]map[string]
 }
 
 // Add creates new term set
-func (termSets *TermSets) Add(name string, guid string, lcid int) (map[string]interface{}, error) {
+func (termSets *TermSets) Add(name string, guid string, lcid int) (map[string]any, error) {
 	b := termSets.csomBuilderEntry().Clone()
 	b.AddObject(csom.NewObjectMethod("CreateTermSet", []string{
 		fmt.Sprintf(`<Parameter Type="String">%s</Parameter>`, name),
@@ -107,7 +107,7 @@ func (termSet *TermSet) Select(props string) *TermSet {
 }
 
 // Get gets term set metadata
-func (termSet *TermSet) Get() (map[string]interface{}, error) {
+func (termSet *TermSet) Get() (map[string]any, error) {
 	var props []string
 	for _, prop := range termSet.selectProps {
 		propertyXML := prop
@@ -144,7 +144,7 @@ func (termSet *TermSet) Terms() *Terms {
 }
 
 // GetAllTerms gets all terms collection metadata
-func (termSet *TermSet) GetAllTerms() ([]map[string]interface{}, error) {
+func (termSet *TermSet) GetAllTerms() ([]map[string]any, error) {
 	var props []string
 	for _, prop := range termSet.selectProps {
 		propertyXML := prop

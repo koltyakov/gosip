@@ -22,7 +22,7 @@ func TestFile(t *testing.T) {
 
 	// Create a temporary document library with minor versioning enabled
 	tempDocLibName := uuid.New().String()
-	if _, err := web.Lists().Add(tempDocLibName, map[string]interface{}{
+	if _, err := web.Lists().Add(tempDocLibName, map[string]any{
 		"BaseTemplate":        101,
 		"EnableMinorVersions": true,
 	}); err != nil {
@@ -185,7 +185,7 @@ func TestFile(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		content, err := io.ReadAll(reader)
 		if err != nil {
 			t.Error(err)
